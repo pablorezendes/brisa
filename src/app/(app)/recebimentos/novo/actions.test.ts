@@ -8,7 +8,10 @@ import { criarSchemaSinteticoDespesas } from "@/lib/despesas/testes-banco";
 
 const runtime = vi.hoisted(() => ({ banco: null as PrismaClient | null }));
 vi.mock("@/lib/db", () => ({ get prisma() { return runtime.banco; } }));
-vi.mock("@/lib/acesso/servidor", () => ({ exigirPermissaoAcesso: async () => ({ perfil: "ADMINISTRADOR", usuarioId: "teste" }) }));
+vi.mock("@/lib/acesso/servidor", () => ({
+  acessoAtual: async () => ({ perfil: "ADMINISTRADOR", usuarioId: "teste", ativo: true, global: true, permissoes: ["unificacao.ver", "cadastros.sensiveis"], regras: [] }),
+  exigirPermissaoAcesso: async () => ({ perfil: "ADMINISTRADOR", usuarioId: "teste" }),
+}));
 vi.mock("@/lib/autorizacao", () => ({ exigirPermissaoFinanceira: async () => undefined }));
 vi.mock("@/lib/consultas/locacao", () => ({ RE_MES: /^\d{4}-(0[1-9]|1[0-2])$/, taxaComissaoParaMes: async () => 1000 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -46,6 +49,19 @@ afterAll(async () => {
 });
 
 describe("lançamentos manuais de recebimento", () => {
+  it("evita quitação acidental ao escolher parcial sem valor ou manter data na conta em aberto", async () => {
+    const form = formulario({ contratoId, descricao: "Cobrança", valor: "100,00", vencimento: "2026-12-10", modoPagamento: "PARCIAL", dataPagamento: "2026-12-10", via: "PIX" });
+    const id = randomUUID();
+    await expect(salvarRecebimentoManual(id, {}, form)).resolves.toHaveProperty("erro");
+    form.set("recebido", "100,00");
+    await expect(salvarRecebimentoManual(id, {}, form)).resolves.toHaveProperty("erro");
+    form.delete("recebido");
+    form.set("modoPagamento", "ABERTO");
+    await expect(salvarRecebimentoManual(id, {}, form)).resolves.toHaveProperty("erro");
+    expect(await banco.recebimento.findUnique({ where: { id } })).toBeNull();
+    expect(await banco.lancamentoCaixa.findUnique({ where: { id } })).toBeNull();
+  });
+
   it("cria a entrada vinculada ao dar baixa na criação e reaplicar preserva uma única entrada", async () => {
     const id = randomUUID();
     const form = formulario({ contratoId, descricao: "Aluguel avulso", vencimento: "2026-11-05", valor: "100,00", dataPagamento: "2026-11-06", via: "PIX" });
@@ -169,7 +185,7 @@ describe("nova cobrança vinculada ao contrato importado", () => {
   it("registra recebimento na criação, parcial e quitação com uma entrada por baixa", async () => {
     const contrato = await contratoWidesys();
     const id = randomUUID();
-    const dados = formulario({ contratoId: `WIDESYS:${contrato.id}`, descricao: "Cobrança de manutenção", vencimento: "2026-12-10", valor: "100,00", recebido: "20,00", dataPagamento: "2026-11-18", via: "PIX" });
+    const dados = formulario({ contratoId: `WIDESYS:${contrato.id}`, descricao: "Cobrança de manutenção", vencimento: "2026-12-10", valor: "100,00", modoPagamento: "PARCIAL", recebido: "20,00", dataPagamento: "2026-11-18", via: "PIX" });
     await expect(salvarRecebimentoManual(id, {}, dados)).rejects.toThrow("REDIRECT");
     const parcialId = randomUUID();
     const parcial = formulario({ valor: "30,00", dataPagamento: "2026-11-19", via: "TRANSFERENCIA" });

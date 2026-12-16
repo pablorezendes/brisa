@@ -73,7 +73,7 @@ export function JanelaContextual({ titulo, retorno, selecao, comparacao, childre
       }
     }}>
     <header className="janela-financeira-cabecalho">
-      <div className="min-w-0"><p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-oliva-escura">Resolver nesta tela</p><h2 id="titulo-janela-financeira" ref={tituloRef} tabIndex={-1} className="text-lg font-bold outline-none">{titulo}</h2><p className="mt-1 text-xs text-tinta-suave">Sua lista e seus filtros permanecem ao fundo.</p></div>
+      <div className="min-w-0"><h2 id="titulo-janela-financeira" ref={tituloRef} tabIndex={-1} className="text-lg font-bold outline-none">{titulo}</h2></div>
       <button type="button" aria-label="Fechar janela e voltar à lista" disabled={fechando} onClick={() => fechar()} className="shrink-0 rounded-lg border border-contorno bg-carta px-3 py-2 text-sm font-semibold hover:bg-slate-50">{fechando ? "Fechando…" : "Fechar ×"}</button>
     </header>
     <div ref={conteudoRef} className="janela-financeira-conteudo">{children}</div>

@@ -40,6 +40,23 @@ describe("consulta de origens e situação real da consolidação", () => {
     expect(resultado.total).toBe(1);
     expect(resultado.resumo).toMatchObject({ devido: 1000, pago: 200, aberto: 800 });
   });
+  it.each(["RECEBER", "PAGAR"] as const)("filtra %s por saldo antes de paginar e totalizar", async dominio => {
+    const base = { ...linha("parcial", "WIDESYS", ["WIDESYS"]), dominio, valor: 1000, pago: 200, aberto: 800, vencimento: "2020-01-01" };
+    mocks.ler.mockResolvedValue({ linhas: [
+      base, { ...base, chave: "futura", vencimento: "2099-01-01", pago: 0, aberto: 1000 },
+      { ...base, chave: "quitada", pago: 1000, aberto: 0 },
+      { ...base, chave: "sem saldo informado", aberto: null },
+      { ...base, chave: "cancelada", cancelado: true, contabiliza: false },
+      { ...base, chave: "duplicata", estado: "VINCULADO", contabiliza: false },
+      { ...base, chave: "incerta", estado: "QUARENTENA", contabiliza: false },
+    ], decisoes: [] });
+    const abertas = await listarTitulosFinanceiros({ dominio, situacao: "aberto", porPagina: 1 });
+    expect(abertas).toMatchObject({ total: 2, paginas: 2, resumo: { devido: 2000, pago: 200, aberto: 1800, vencidos: 1 } });
+    const vencidas = await listarTitulosFinanceiros({ dominio, vencidos: true });
+    expect(vencidas).toMatchObject({ total: 1, itens: [{ chave: "parcial", vencido: true }], resumo: { aberto: 800 } });
+    const pagas = await listarTitulosFinanceiros({ dominio, situacao: "quitado" });
+    expect(pagas).toMatchObject({ total: 1, itens: [{ chave: "quitada", vencido: false }], resumo: { pago: 1000, aberto: 0 } });
+  });
   it("não consulta a lista financeira antes da autorização", async () => {
     mocks.exigir.mockRejectedValue(new Error("NEGADO"));
     await expect(listarTitulosFinanceiros({ dominio: "PAGAR" })).rejects.toThrow("NEGADO");

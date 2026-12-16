@@ -32,7 +32,7 @@ export default async function PaginaContratos({
   const podeCriar = pode(acesso, "contratos.editar") && pode(acesso, "cadastros.sensiveis");
   const sp = await searchParams;
   if (sp.visao !== "locacao" && !sp.todos && !sp.erro && await podeAcessarUnificacao()) {
-    return <OperacaoUnificada dominio="CONTRATO" titulo="Contratos" base="/contratos" parametros={sp} nativo={{ href: "/contratos?visao=locacao", rotulo: "Administrar cadastros do Brisa" }} />;
+    return <OperacaoUnificada dominio="CONTRATO" titulo="Contratos" base="/contratos" parametros={sp} acoesCadastro={podeCriar && <Link href="/contratos/novo" className={btnPrimario}>Novo contrato</Link>} nativo={{ href: "/contratos?visao=locacao", rotulo: "Contratos do Brisa" }} />;
   }
   const incluirEncerrados = sp.todos === "1";
   const contratos = await contratosParaLista(incluirEncerrados);

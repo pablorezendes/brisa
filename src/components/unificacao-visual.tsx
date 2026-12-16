@@ -12,10 +12,16 @@ export function registroConferido(item: Pick<LinhaUnificada, "estado" | "conferi
     || (!!item.conferidoPorRegra && item.estado === "ATIVO");
 }
 
-export function EstadoUnificado({ item }: { item: Pick<LinhaUnificada, "estado"> & Partial<Pick<LinhaUnificada, "contabiliza" | "dominio" | "conferidoManualmente" | "conferidoPorRegra" | "conferidoNaOrigem" | "cancelado" | "informativo">> }) {
+export function EstadoUnificado({ item }: { item: Pick<LinhaUnificada, "estado"> & Partial<Pick<LinhaUnificada, "contabiliza" | "dominio" | "conferidoManualmente" | "conferidoPorRegra" | "conferidoNaOrigem" | "cancelado" | "informativo" | "aberto" | "pago" | "vencido">> }) {
   const conferido = registroConferido(item) && (!item.conferidoNaOrigem || item.conferidoManualmente);
   if (item.estado === "ATIVO") {
     if (item.cancelado) return <Badge nivel="neutro">Cancelado</Badge>;
+    if (item.contabiliza && !item.informativo && (item.dominio === "PAGAR" || item.dominio === "RECEBER") && item.aberto != null) {
+      if (item.aberto === 0) return <Badge nivel="otimo">{item.dominio === "PAGAR" ? "Pago" : "Recebido"}</Badge>;
+      const parcial = (item.pago ?? 0) > 0;
+      if (item.vencido) return <Badge nivel="critico">{parcial ? "Vencido · parcial" : "Vencido"}</Badge>;
+      return <Badge nivel={parcial ? "atencao" : "info"}>{parcial ? "Parcial" : "Em aberto"}</Badge>;
+    }
     if (conferido) return <Badge nivel="otimo">{item.informativo ? "Conferido · informativo" : "Conferido"}</Badge>;
     if (item.informativo) return <Badge nivel="neutro">Somente consulta</Badge>;
     const somaValores = item.contabiliza && ["RECEBER", "PAGAR", "MOVIMENTO"].includes(item.dominio ?? "");

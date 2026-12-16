@@ -28,7 +28,7 @@ function lista(): ListaUnificada {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.perfil.mockResolvedValue("ADMINISTRADOR");
-  mocks.acesso.mockResolvedValue({ usuarioId: "teste", perfil: "ADMINISTRADOR", ativo: true, global: true, regras: [], permissoes: ["cadastros.sensiveis", "governanca.editar"] });
+  mocks.acesso.mockResolvedValue({ usuarioId: "teste", perfil: "ADMINISTRADOR", ativo: true, global: true, regras: [], permissoes: ["cadastros.sensiveis", "governanca.editar", "unificacao.ver"] });
   mocks.listar.mockResolvedValue(lista());
 });
 
@@ -77,7 +77,7 @@ describe("origem e situação são informações diferentes", () => {
     expect(proxima).not.toContain("origem=PLANILHA");
     expect(proxima).toContain("mes=2026-06");
     expect(proxima).toContain("pagina=2");
-    expect(html).toContain("estado=QUARENTENA");
+    expect(html).toContain('<option value="QUARENTENA">');
   });
   it("não consulta a lista quando o perfil não pode acessar dados globais", async () => {
     mocks.perfil.mockResolvedValue("CONTABILIDADE");
@@ -124,7 +124,7 @@ describe("origem e situação são informações diferentes", () => {
     expect(html).toContain(">Widesys<");
     expect(html).toContain(">Incluído nos totais<");
     expect(html).not.toContain(">Conferido<");
-    expect(html).toContain("Este registro compõe os totais");
+    expect(html).not.toContain("Entenda a situação");
   });
   it("mantém a inconsistência do Widesys identificada e permite consultar seus detalhes", async () => {
     const dados = lista();

@@ -32,17 +32,19 @@ it("mantém cadastros e contratos sem o atalho para revisar e corrigir cadastros
 });
 
 describe("menu financeiro por tarefa", () => {
-  it("destaca seis caminhos do dia a dia e mantém comissões próprias para o administrador", () => {
+  it("destaca cinco caminhos do dia a dia e mantém comissões próprias para o administrador", () => {
     const html = renderizar();
     const financeiro = html.slice(html.indexOf('id="submenu-financeiro"'));
     const principais = financeiro.slice(0, financeiro.indexOf("<details"));
     expect([...principais.matchAll(/href="([^"]+)"/g)].map((link) => link[1])).toEqual([
       "/financeiro", "/recebimentos", "/financeiro/contas-a-pagar",
-      "/caixa", "/paineis/cobranca", "/financeiro/comissoes",
+      "/caixa", "/financeiro/comissoes",
     ]);
     expect(principais).toContain("Resumo financeiro");
     expect(principais).toContain("Entradas e saídas");
-    expect(principais).toContain("Cobranças");
+    expect(html).not.toContain("/paineis/cobranca");
+    expect(html).toContain("Conta a receber");
+    expect(html).toContain("/cadastros/fornecedores?novo=1");
     expect(grupo(html, "banco")).toContain("Banco e serviços");
     expect(grupo(html, "banco")).not.toMatch(/^<details[^>]*\bopen=/);
     expect(grupo(html, "importacoes")).toBeUndefined();
@@ -89,7 +91,9 @@ describe("menu financeiro por tarefa", () => {
 
   it("financeiro sem concessões não recebe atalhos sensíveis ou administrativos", () => {
     const html = renderizar({ perfil: "FINANCEIRO" });
-    expect(html).toContain('href="/recebimentos"');
+    expect(html).not.toContain('href="/recebimentos"');
+    expect(html).not.toContain('/caixa/novo');
+    expect(html).not.toContain('/cadastros/fornecedores?novo=1');
     expect(html).toContain('href="/financeiro/boletos"');
     for (const href of ["/financeiro/dados", "/financeiro/contas-a-pagar", "/financeiro/comissoes", "/financeiro/importacoes", "/financeiro/automacoes", "/financeiro/notas-fiscais", "/financeiro/conciliacao"]) {
       expect(html).not.toContain(`href="${href}"`);

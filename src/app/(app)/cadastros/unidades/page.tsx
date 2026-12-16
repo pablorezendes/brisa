@@ -15,7 +15,8 @@ import {
   PaginacaoCadastros,
   StatusCadastro,
 } from "../_components";
-import { atualizarUnidade, criarUnidade, definirStatusUnidade } from "../actions";
+import { EditorCadastro } from "@/components/editor-cadastro";
+import { salvarUnidadeNaTela, definirStatusUnidade } from "../actions";
 
 export const metadata = { title: "Imóveis — Cadastros — Brisa" };
 
@@ -26,6 +27,7 @@ type SearchParams = Promise<{
   status?: string;
   pagina?: string;
   editar?: string;
+  novo?: string;
   ok?: string;
   erro?: string;
 }>;
@@ -43,6 +45,7 @@ function urlLista(filtros: {
   status?: string;
   pagina?: string;
   editar?: string;
+  novo?: string;
 }) {
   const params = new URLSearchParams();
   for (const [chave, valor] of Object.entries(filtros)) {
@@ -134,29 +137,29 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
     <div>
       <PageHeader
         titulo="Imóveis"
-        descricao="Unidades físicas usadas nos contratos de locação e na operação de temporada."
-        acoes={
-          podeCriarContrato && <Link href="/contratos/novo" className={btnSecundario}>
-            Novo contrato
-          </Link>
-        }
+        descricao="Cadastre cada casa, sala ou apartamento no empreendimento correspondente."
+        acoes={<>
+          {podeCriarContrato && <Link href="/contratos/novo" className={btnSecundario}>Novo contrato</Link>}
+          {podeEditar && <Link scroll={false} href={urlLista({ ...filtros, novo: "1" })} className={btnPrimario} aria-haspopup="dialog">+ Novo imóvel</Link>}
+        </>}
       />
       <NavegacaoCadastros atual="unidades" />
       <AvisosCadastro ok={sp.ok} erro={sp.erro} />
 
-      <div className={`grid grid-cols-1 items-start gap-4 ${podeEditar ? "2xl:grid-cols-[minmax(270px,0.36fr)_minmax(0,1fr)]" : ""}`}>
-        {podeEditar && <Card className="p-5 2xl:sticky 2xl:top-20">
-          <div className="mb-4">
-            <h2 className="text-base font-bold tracking-tight text-tinta">
-              {editando ? "Editar imóvel" : "Novo imóvel"}
-            </h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-tinta-suave">
-              A identificação deve ser única dentro do empreendimento.
-            </p>
-          </div>
-          <form
-            action={editando ? atualizarUnidade : criarUnidade}
-            className="grid gap-3.5 md:grid-cols-3 xl:grid-cols-[1.2fr_1fr_0.8fr_auto] 2xl:block 2xl:space-y-3.5"
+      <div className="grid min-w-0 gap-4">
+        {podeEditar && (editando || (!sp.editar && sp.novo === "1")) && (
+          !editando && !empreendimentos.some((e) => e.ativo) ? (
+            <Card className="space-y-3 p-5">
+              <h2 className="font-semibold">Cadastre um empreendimento antes de adicionar o imóvel.</h2>
+              <Link href="/cadastros/empreendimentos?novo=1" className={btnPrimario}>+ Novo empreendimento</Link>
+            </Card>
+          ) : <EditorCadastro
+            key={editando?.id ?? "novo"}
+            titulo={editando ? "Editar imóvel" : "Novo imóvel"}
+            descricao="Escolha o empreendimento e informe uma identificação única, como Sala 101."
+            salvar={salvarUnidadeNaTela}
+            confirmar={editando ? "Salvar alterações" : "Cadastrar imóvel"}
+            retorno={urlLista(filtros)}
           >
             {editando ? <input type="hidden" name="id" value={editando.id} /> : null}
             <label htmlFor="empreendimento-unidade" className="block text-[12px] font-semibold text-tinta">
@@ -166,7 +169,7 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
                 name="empreendimentoId"
                 aria-describedby={editando ? "orientacao-troca-empreendimento" : undefined}
                 required
-                defaultValue={editando?.empreendimentoId ?? ""}
+                defaultValue={editando?.empreendimentoId ?? empreendimentos.find(e => e.ativo && e.id === empreendimentoId)?.id ?? ""}
                 className={`${inputBase} mt-1.5 block w-full`}
               >
                 <option value="">— selecione —</option>
@@ -200,7 +203,7 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
                 id="tipo-unidade"
                 name="tipo"
                 required
-                defaultValue={editando?.tipo ?? "comercial"}
+                defaultValue={editando?.tipo ?? (tipo !== "todos" ? tipo : "comercial")}
                 className={`${inputBase} mt-1.5 block w-full`}
               >
                 {TIPOS_UNIDADE.map((opcao) => (
@@ -214,16 +217,8 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
                 <p>O acesso seguirá as permissões da carteira de destino. Fechamentos já concluídos não serão alterados.</p>
               </div>
             ) : null}
-            <div className="flex flex-wrap gap-2 pt-0.5 xl:self-end 2xl:mt-3.5">
-              <button type="submit" className={btnPrimario}>
-                {editando ? "Salvar alterações" : "Cadastrar"}
-              </button>
-              {editando ? (
-                <Link href={urlLista(filtros)} className={btnSecundario}>Cancelar</Link>
-              ) : null}
-            </div>
-          </form>
-        </Card>}
+          </EditorCadastro>
+        )}
 
         <Card>
           <div className="border-b border-contorno px-4 py-4">
@@ -282,7 +277,7 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
           {unidades.length === 0 ? (
             <EstadoVazio
               titulo="Nenhum imóvel encontrado"
-              texto={podeEditar ? "Revise os filtros ou cadastre uma nova unidade no formulário ao lado." : "Revise a busca e os filtros."}
+              texto={podeEditar ? "Revise os filtros ou clique em “Novo imóvel”." : "Revise a busca e os filtros."}
             />
           ) : (
             <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Tabela com rolagem horizontal" tabIndex={0}>
@@ -327,6 +322,9 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
                         <td>
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {podeEditar && <Link
+                              scroll={false}
+                              aria-haspopup="dialog"
+                              aria-label={`Editar ${unidade.identificacao}`}
                               href={urlLista({ ...filtros, editar: unidade.id })}
                               className={`${btnSecundario} min-h-8 px-2.5 py-1 text-[11px]`}
                             >

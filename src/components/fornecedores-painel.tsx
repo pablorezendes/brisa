@@ -5,11 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { mudarSituacaoFornecedor } from "@/app/(app)/cadastros/fornecedores/actions";
 import type { FornecedorCadastro, ListaFornecedores } from "@/lib/fornecedores/tipos";
+import { JanelaCadastro } from "./editor-cadastro";
 import { FornecedorFormulario } from "./fornecedor-formulario";
-import { btnPrimario, btnSecundario } from "./ui";
+import { btnSecundario } from "./ui";
 
-export function FornecedoresPainel({ lista }: { lista: ListaFornecedores }) {
-  const router = useRouter(); const [editando, setEditando] = useState<FornecedorCadastro | "novo" | null>(null);
+export function FornecedoresPainel({ lista, abrirNovo, retorno }: { lista: ListaFornecedores; abrirNovo: boolean; retorno: string }) {
+  const router = useRouter(); const [edicao, setEditando] = useState<FornecedorCadastro | null>(null);
+  const editando = lista.permiteEditar ? (abrirNovo ? "novo" : edicao) : null;
+  function fechar() {
+    setEditando(null);
+    if (abrirNovo) router.replace(retorno, { scroll: false });
+  }
   const [ocupado, setOcupado] = useState(false); const [confirmando, setConfirmando] = useState<FornecedorCadastro | null>(null);
   const [mensagem, setMensagem] = useState(""); const [erro, setErro] = useState("");
   async function situacao(p: FornecedorCadastro) {
@@ -18,8 +24,29 @@ export function FornecedoresPainel({ lista }: { lista: ListaFornecedores }) {
     catch { setErro("Não foi possível alterar o cadastro."); } finally { setOcupado(false); }
   }
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-tinta-suave">{lista.total} fornecedor(es) · página {lista.pagina} de {lista.paginas}</p>{lista.permiteEditar && !editando && <button type="button" className={btnPrimario} onClick={() => { setEditando("novo"); setMensagem(""); setErro(""); }}>+ Novo fornecedor</button>}</div>
-    {editando && <section className="rounded-xl border border-contorno bg-carta p-4 sm:p-5" aria-label={editando === "novo" ? "Novo fornecedor" : "Editar fornecedor"}><h2 className="mb-1 text-base font-bold">{editando === "novo" ? "Cadastrar fornecedor" : "Editar fornecedor"}</h2><p className="mb-4 text-xs text-tinta-suave">O fornecedor fica disponível na seleção de Contas a pagar. Cadastrar não gera nenhuma despesa.</p><FornecedorFormulario key={editando === "novo" ? "novo" : editando.id} inicial={editando === "novo" ? undefined : editando} aoOcupar={setOcupado} aoCancelar={() => setEditando(null)} aoSalvar={() => { setEditando(null); setMensagem("Fornecedor pronto para usar em Contas a pagar."); router.refresh(); }} /></section>}
+    <p className="text-sm text-tinta-suave">{lista.total} fornecedor(es) · página {lista.pagina} de {lista.paginas}</p>
+    {editando && <JanelaCadastro
+      titulo={editando === "novo" ? "Novo fornecedor" : "Editar fornecedor"}
+      descricao="Depois de salvar, você poderá selecionar este fornecedor em Contas a pagar."
+      ocupado={ocupado}
+      fechar={fechar}
+    >
+      <div className="janela-financeira-conteudo">
+        <FornecedorFormulario
+          modoCadastro
+          key={editando === "novo" ? "novo" : editando.id}
+          inicial={editando === "novo" ? undefined : editando}
+          aoOcupar={setOcupado}
+          aoCancelar={fechar}
+          aoSalvar={() => {
+            fechar();
+            setErro("");
+            setMensagem("Fornecedor pronto para usar em Contas a pagar.");
+            if (!abrirNovo) router.refresh();
+          }}
+        />
+      </div>
+    </JanelaCadastro>}
     {mensagem && <p role="status" className="rounded-lg border border-oliva/25 bg-oliva/5 p-3 text-sm text-oliva-escura">{mensagem}</p>}
     {erro && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
     {confirmando && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm"><p className="font-semibold">{confirmando.ativo ? "Inativar" : "Reativar"} {confirmando.nome}?</p><p className="mt-1 text-xs">{confirmando.ativo ? "Ele deixará de aparecer na seleção de novas despesas. Notas, pagamentos e lançamentos existentes serão preservados." : "Ele voltará a aparecer na seleção de novas despesas."}</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={btnSecundario} disabled={ocupado} onClick={() => situacao(confirmando)}>{ocupado ? "Atualizando..." : "Confirmar"}</button><button type="button" className={btnSecundario} disabled={ocupado} onClick={() => setConfirmando(null)}>Cancelar</button></div></div>}

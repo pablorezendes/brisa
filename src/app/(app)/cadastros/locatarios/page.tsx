@@ -13,7 +13,8 @@ import {
   NavegacaoCadastros,
   PaginacaoCadastros,
 } from "../_components";
-import { atualizarLocatario, criarLocatario } from "../actions";
+import { EditorCadastro } from "@/components/editor-cadastro";
+import { salvarLocatarioNaTela } from "../actions";
 
 export const metadata = { title: "Inquilinos — Cadastros — Brisa" };
 
@@ -22,6 +23,7 @@ type SearchParams = Promise<{
   vinculo?: string;
   pagina?: string;
   editar?: string;
+  novo?: string;
   ok?: string;
   erro?: string;
 }>;
@@ -42,17 +44,20 @@ function urlLista({
   vinculo,
   pagina,
   editar,
+  novo,
 }: {
   q?: string;
   vinculo?: string;
   pagina?: string;
   editar?: string;
+  novo?: string;
 }) {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (vinculo && vinculo !== "todos") params.set("vinculo", vinculo);
   if (pagina && pagina !== "1") params.set("pagina", pagina);
   if (editar) params.set("editar", editar);
+  if (novo) params.set("novo", novo);
   const query = params.toString();
   return query ? `/cadastros/locatarios?${query}` : "/cadastros/locatarios";
 }
@@ -127,37 +132,33 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
     podeEditar && sp.editar ? prisma.locatario.findFirst({ where: { AND: [{ id: sp.editar }, locatariosVisiveis] } }) : Promise.resolve(null),
   ]);
 
+  const filtros = { q, vinculo, pagina: String(pagina) };
   return (
     <div>
       <PageHeader
         titulo="Inquilinos"
         descricao="Pessoas e empresas locatárias, com seus vínculos e dados para contato."
-        acoes={podeCriarContrato ?
-          <Link href="/contratos/novo" className={btnSecundario}>
-            Vincular em contrato
-          </Link>
-        : null}
+        acoes={<>
+          {podeCriarContrato && <Link href="/contratos/novo" className={btnSecundario}>Novo contrato</Link>}
+          {podeEditar && <Link scroll={false} href={urlLista({ ...filtros, novo: "1" })} className={btnPrimario} aria-haspopup="dialog">+ Novo inquilino</Link>}
+        </>}
       />
       <NavegacaoCadastros atual="locatarios" />
       <AvisosCadastro ok={sp.ok} erro={sp.erro} />
 
-      <div className={podeEditar ? "grid grid-cols-1 items-start gap-4 2xl:grid-cols-[minmax(280px,0.38fr)_minmax(0,1fr)]" : "grid grid-cols-1 gap-4"}>
-        {podeEditar ? <Card className="p-5 2xl:sticky 2xl:top-20">
-          <div className="mb-4">
-            <h2 className="text-base font-bold tracking-tight text-tinta">
-              {editando ? "Editar inquilino" : "Novo inquilino"}
-            </h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-tinta-suave">
-              CPF/CNPJ e endereço completo são necessários para registrar boletos no Sicoob.
-            </p>
-          </div>
-          <form
-            action={editando ? atualizarLocatario : criarLocatario}
-            className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_auto] 2xl:block 2xl:space-y-3.5"
+      <div className="grid min-w-0 gap-4">
+        {podeEditar && (editando || (!sp.editar && sp.novo === "1")) && (
+          <EditorCadastro
+            key={editando?.id ?? "novo"}
+            titulo={editando ? "Editar inquilino" : "Novo inquilino"}
+            descricao="Só o nome é obrigatório. Para emitir boletos, complete também o CPF ou CNPJ e o endereço."
+            salvar={salvarLocatarioNaTela}
+            confirmar={editando ? "Salvar alterações" : "Cadastrar inquilino"}
+            retorno={urlLista(filtros)}
           >
             {editando ? <input type="hidden" name="id" value={editando.id} /> : null}
             <label htmlFor="nome-locatario" className="block text-[12px] font-semibold text-tinta">
-              Nome ou razão social
+              Nome ou razão social *
               <input
                 id="nome-locatario"
                 name="nome"
@@ -186,37 +187,7 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
                 O sistema remove pontos, traços e barras ao salvar.
               </span>
             </label>
-            <label htmlFor="contato-locatario" className="block text-[12px] font-semibold text-tinta">
-              Contato
-              <input
-                id="contato-locatario"
-                name="contato"
-                maxLength={200}
-                autoComplete="tel"
-                defaultValue={editando?.contato ?? ""}
-                placeholder="Telefone, e-mail ou ambos"
-                className={`${inputBase} mt-1.5 block w-full`}
-              />
-            </label>
-            <div className="flex flex-wrap gap-2 pt-0.5 xl:self-end 2xl:mt-3.5">
-              <button type="submit" className={btnPrimario}>
-                {editando ? "Salvar alterações" : "Cadastrar"}
-              </button>
-              {editando ? (
-                <Link
-                  href={urlLista({ q, vinculo, pagina: String(pagina) })}
-                  className={btnSecundario}
-                >
-                  Cancelar
-                </Link>
-              ) : null}
-            </div>
-            <details className="rounded-lg border border-contorno bg-[#f8fafb] p-3 md:col-span-2 xl:col-span-4 2xl:mt-4" open={Boolean(editando)}>
-              <summary className="cursor-pointer text-[12px] font-bold text-tinta">
-                Dados para cobrança bancária
-                <span className="ml-2 font-normal text-tinta-suave">endereço e contato do pagador</span>
-              </summary>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-[12px] font-semibold text-tinta">
                   E-mail
                   <input name="email" type="email" maxLength={254} autoComplete="email" defaultValue={editando?.email ?? ""} className={`${inputBase} mt-1.5 block w-full`} />
@@ -225,13 +196,29 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
                   Telefone
                   <input name="telefone" maxLength={30} autoComplete="tel" defaultValue={editando?.telefone ?? ""} className={`${inputBase} mt-1.5 block w-full`} />
                 </label>
+            </div>
+            <label htmlFor="contato-locatario" className="block text-[12px] font-semibold text-tinta">
+              Outro contato (opcional)
+              <input
+                id="contato-locatario"
+                name="contato"
+                maxLength={200}
+                autoComplete="off"
+                defaultValue={editando?.contato ?? ""}
+                placeholder="Ex. telefone de um responsável"
+                className={`${inputBase} mt-1.5 block w-full`}
+              />
+            </label>
+            <details className="rounded-lg border border-contorno bg-papel p-3">
+              <summary className="cursor-pointer text-xs font-bold text-tinta">Endereço para cobrança</summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-[12px] font-semibold text-tinta">
                   CEP
                   <input name="cep" inputMode="numeric" maxLength={9} autoComplete="postal-code" defaultValue={editando?.cep ?? ""} placeholder="00000-000" className={`${inputBase} mt-1.5 block w-full`} />
                 </label>
                 <label className="text-[12px] font-semibold text-tinta">
                   UF
-                  <input name="uf" maxLength={2} autoComplete="address-level1" defaultValue={editando?.uf ?? ""} placeholder="BA" className={`${inputBase} mt-1.5 block w-full uppercase`} />
+                  <input name="uf" maxLength={2} autoComplete="address-level1" defaultValue={editando?.uf ?? ""} placeholder="GO" className={`${inputBase} mt-1.5 block w-full uppercase`} />
                 </label>
                 <label className="text-[12px] font-semibold text-tinta sm:col-span-2">
                   Endereço
@@ -255,8 +242,8 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
                 </label>
               </div>
             </details>
-          </form>
-        </Card> : null}
+          </EditorCadastro>
+        )}
 
         <Card>
           <div className="flex flex-col gap-3 border-b border-contorno px-4 py-4 sm:flex-row sm:items-end sm:justify-between">
@@ -295,7 +282,7 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
           {locatarios.length === 0 ? (
             <EstadoVazio
               titulo="Nenhum inquilino encontrado"
-              texto={podeEditar ? "Revise a busca ou cadastre um novo inquilino no formulário ao lado." : "Revise os filtros para localizar um inquilino autorizado."}
+              texto={podeEditar ? "Revise a busca ou clique em “Novo inquilino”." : "Revise os filtros para localizar um inquilino autorizado."}
             />
           ) : (
             <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Tabela com rolagem horizontal" tabIndex={0}>
@@ -332,8 +319,8 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
                           <Sigilo>{podeVerPii ? formatarDocumento(locatario.cpfCnpj) : "Acesso restrito"}</Sigilo>
                         </td>
                         <td>
-                          {!podeVerPii ? <span className="text-tinta-suave">Acesso restrito</span> : locatario.contato ? (
-                            <Sigilo>{locatario.contato}</Sigilo>
+                          {!podeVerPii ? <span className="text-tinta-suave">Acesso restrito</span> : locatario.contato || locatario.telefone || locatario.email ? (
+                            <Sigilo>{locatario.telefone || locatario.email || locatario.contato}</Sigilo>
                           ) : (
                             <span className="text-tinta-suave">Não informado</span>
                           )}
@@ -359,6 +346,9 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
                         <td className="text-right">
                           <ExcluirRegistroLink tipo="LOCATARIO" origemId={locatario.id} />
                           {podeEditar ? <Link
+                            aria-haspopup="dialog"
+                            scroll={false}
+                            aria-label={`Editar ${locatario.nome}`}
                             href={urlLista({
                               q,
                               vinculo,
@@ -384,9 +374,6 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
             porPagina={porPagina}
             parametros={{ q, vinculo }}
           />
-          <div className="border-t border-contorno px-4 py-3 text-[11px] leading-relaxed text-tinta-suave">
-            Inquilinos não são excluídos ou desativados: seus dados permanecem vinculados ao histórico dos contratos e recebimentos.
-          </div>
         </Card>
       </div>
     </div>

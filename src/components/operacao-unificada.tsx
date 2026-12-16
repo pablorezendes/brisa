@@ -22,30 +22,15 @@ import { tipoBaixaRecebimento } from "@/lib/unificacao/baixa-recebimento";
 
 export { ESTADOS_UNIFICACAO, primeiroParametro, mensagemUnificacao, hrefUnificacao, motivoUnificacao, dataUnificada, exigirPerfilUnificacao, podeAcessarUnificacao, EstadoUnificado, OrigensUnificadas, type ParametrosUnificacao } from "@/components/unificacao-apresentacao";
 
-const ABAS = [
-  { href: "/recebimentos", dominio: "RECEBER", titulo: "A receber" },
-  { href: "/financeiro/contas-a-pagar", dominio: "PAGAR", titulo: "A pagar" },
-  { href: "/caixa", dominio: "MOVIMENTO", titulo: "Movimentações" },
-  { href: "/contratos", dominio: "CONTRATO", titulo: "Contratos" },
-  { href: "/cadastros/pessoas", dominio: "PESSOA", titulo: "Pessoas" },
-  { href: "/cadastros/base-unificada?dominio=IMOVEL", dominio: "IMOVEL", titulo: "Imóveis" },
-];
-
-const ABAS_FINANCEIRAS = [
-  { href: "/financeiro/dados", dominio: "CONFERENCIA", titulo: "Dados do Widesys" },
-  { href: "/recebimentos", dominio: "RECEBER", titulo: "A receber" },
-  { href: "/financeiro/contas-a-pagar", dominio: "PAGAR", titulo: "A pagar" },
-  { href: "/caixa", dominio: "MOVIMENTO", titulo: "Entradas e saídas" },
-];
-
 const DOMINIOS_CADASTRAIS = ["PESSOA", "IMOVEL", "CONTRATO", "PARAMETRO"];
 
-export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, parametros = {}, nativo }: {
+export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, parametros = {}, nativo, acoesCadastro }: {
   dominio?: DominioUnificacao; titulo: string; base: string; parametros?: ParametrosUnificacao;
+  acoesCadastro?: React.ReactNode;
   nativo?: { href: string; rotulo: string };
 }) {
   await exigirPerfilUnificacao();
-  const dominioSolicitado = DOMINIOS_UNIFICACAO.find(dominio => dominio === primeiroParametro(parametros.dominio));
+  const dominioSolicitado = DOMINIOS_UNIFICACAO.find(dominio => dominio === primeiroParametro(parametros.dominio) && (base !== "/cadastros/base-unificada" || DOMINIOS_CADASTRAIS.includes(dominio)));
   const dominio = dominioFixo ?? dominioSolicitado ?? (base === "/cadastros/base-unificada" ? "PESSOA" : undefined);
   const financeiro = ["RECEBER", "PAGAR"].includes(dominio ?? "");
   const movimento = dominio === "MOVIMENTO";
@@ -60,11 +45,13 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
   const de = primeiroParametro(parametros.de) ?? "";
   const ate = primeiroParametro(parametros.ate) ?? "";
   const papel = primeiroParametro(parametros.papel) ?? "";
-  const vencidos = primeiroParametro(parametros.vencidos) === "1";
+  const vencidos = financeiro && primeiroParametro(parametros.vencidos) === "1";
+  const solicitado = primeiroParametro(parametros.situacao);
+  const situacao: "aberto" | "quitado" | undefined = financeiro && !vencidos && (solicitado === "aberto" || solicitado === "quitado") ? solicitado : undefined;
   const pagina = Number(primeiroParametro(parametros.pagina)) || 1;
   const tamanhoSolicitado = Number(primeiroParametro(parametros.porPagina));
   const porPagina = [25, 50, 100].includes(tamanhoSolicitado) ? tamanhoSolicitado : 25;
-  const filtros = { estado: estado || undefined, origem: origem || undefined, q, mes, de, ate, papel: papel || undefined, vencidos, pagina, porPagina };
+  const filtros = { estado: estado || undefined, origem: origem || undefined, q, mes, de, ate, papel: papel || undefined, vencidos, situacao, pagina, porPagina };
   const dados = dominio === "PAGAR" || dominio === "RECEBER"
     ? await listarTitulosFinanceiros({ ...filtros, dominio })
     : await listarUnificados({ ...filtros, dominio });
@@ -73,7 +60,9 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
   const painel = primeiroParametro(parametros.painel);
   // URLs servem apenas para navegação. O componente de detalhe/exclusão autoriza novamente no servidor.
   const selecionadoManual = dados.itens.some(item => item.chave === chaveSelecionada && item.proveniencia?.tipo === "CADASTRO_MANUAL");
-  const selecaoValida = contexto && chaveSelecionada && (chaveSelecionada.startsWith("WIDESYS:") || selecionadoManual) && chaveSelecionada.split(":")[1] === dominio
+  const acesso = await acessoAtual();
+  const podeDetalhar = podeAbrirRota(acesso, "/unificacao");
+  const selecaoValida = (painel === "excluir" || podeDetalhar) && contexto && chaveSelecionada && (chaveSelecionada.startsWith("WIDESYS:") || selecionadoManual || (painel === "detalhe" && chaveSelecionada.startsWith("BRISA:"))) && chaveSelecionada.split(":")[1] === dominio
     && (painel === "detalhe" || painel === "excluir" || (painel === "baixa" && dominio === "RECEBER"))
     && validarRetornoFinanceiro(`${contexto.retorno}${contexto.retorno.includes("?") ? "&" : "?"}${new URLSearchParams({ registro: chaveSelecionada, painel })}`);
   const conteudoJanela = selecaoValida ? painel === "excluir"
@@ -81,9 +70,7 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
     : await ConferenciaRegistro({ chave: chaveSelecionada!, parametros: parametrosContextuais, contexto: { retorno: contexto!.retorno, hrefDetalhe: contexto!.hrefDetalhe(chaveSelecionada!), hrefExcluir: contexto!.hrefExcluir(chaveSelecionada!), priorizarBaixa: painel === "baixa" } })
     : null;
   const hrefDetalhe = (chave: string) => contexto?.hrefDetalhe(chave) ?? hrefUnificacao(chave);
-  const acesso = await acessoAtual();
-  const listaFinanceira = fonteFinanceiraUnica;
-  const abasVisiveis = (listaFinanceira ? ABAS_FINANCEIRAS : ABAS).filter(aba => podeAbrirRota(acesso, aba.href.split("?")[0]));
+  const retornoNovo = contexto?.retorno && contexto.retorno !== base ? "?" + new URLSearchParams({ voltar: contexto.retorno }) : "";
   const permiteExcluir = acesso.perfil === "ADMINISTRADOR" && pode(acesso, "governanca.editar") && carteiraIrrestrita(acesso);
   const permiteVerRateio = dominio === "PAGAR" && carteiraIrrestrita(acesso) && pode(acesso, "despesas.ver");
   const permiteEditarRateio = permiteVerRateio && pode(acesso, "despesas.editar");
@@ -98,7 +85,7 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
   // Nunca enviar o objeto do DAL, candidatos, campos fiscais, documentos ou hashes.
   const itensTabela: LinhaTabelaOperacao[] = dados.itens.map(item => {
     const alvo = permiteExcluir ? alvoExclusaoUnificado(item) : null;
-    const tipoBaixa = contexto && tipoBaixaRecebimento(item, acesso);
+    const tipoBaixa = podeDetalhar && contexto && tipoBaixaRecebimento(item, acesso);
     return {
       chave: item.chave,
       dominio: item.dominio,
@@ -107,6 +94,8 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
       origens: origensDoRegistro(item),
       papeis: item.papeis ?? [],
       estado: item.estado,
+      vencido: item.vencido,
+      ocultarDetalhe: !podeDetalhar,
       conferidoManualmente: item.conferidoManualmente,
       conferidoPorRegra: item.conferidoPorRegra,
       conferidoNaOrigem: item.conferidoNaOrigem,
@@ -130,24 +119,25 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
       } : null,
       rateio: permiteEditarRateio && item.dominio === "PAGAR" && ["ATIVO", "QUARENTENA"].includes(item.estado)
         ? item.origem === "WIDESYS" ? { origemChave: item.chave }
-          : item.proveniencia?.tipo === "CADASTRO_MANUAL" ? { id: item.origemId } : undefined
+          : item.proveniencia?.tipo === "CADASTRO_MANUAL" ? { id: item.origemId, pagar: item.estado === "ATIVO" && item.contabiliza && !item.cancelado && (item.aberto ?? 0) > 0 && pode(acesso, "caixa.editar") } : undefined
         : undefined,
     };
   });
-  const hrefLista = (opcoes: { pagina?: number; estado?: string }) => {
+  const hrefLista = (opcoes: { pagina?: number; situacao?: string }) => {
     const p = new URLSearchParams();
-    for (const [nome, valor] of Object.entries({ dominio: dominioFixo ? "" : dominio, estado: opcoes.estado ?? estado, origem, q, mes, de, ate, papel, vencidos: vencidos ? "1" : "" })) if (valor) p.set(nome, valor);
+    for (const [nome, valor] of Object.entries({ dominio: dominioFixo ? "" : dominio, estado: opcoes.situacao === undefined ? estado : "", origem, q, mes, de, ate, papel, situacao: opcoes.situacao === "vencidos" ? "" : opcoes.situacao ?? situacao, vencidos: (opcoes.situacao === "vencidos" || (opcoes.situacao === undefined && vencidos)) ? "1" : "" })) if (valor) p.set(nome, valor);
     if (porPagina !== 25) p.set("porPagina", String(porPagina));
     if (opcoes.pagina) p.set("pagina", String(opcoes.pagina));
     return `${base}?${p}`;
   };
   const hrefPagina = (pagina: number) => hrefLista({ pagina });
-  const atalhos = fonteFinanceiraUnica
-    ? [["", "Todos os registros"], ["ATIVO", "Disponíveis"], ["QUARENTENA", "Inconsistências"], ["AUSENTE", "Ausentes na captura"]]
-    : [["", "Todos visíveis"], ["ATIVO", "Disponíveis"], ["VINCULADO", "Vinculados"], ["QUARENTENA", "Inconsistências"]];
+  const situacaoAtual = vencidos ? "vencidos" : situacao ?? "";
+  const atalhos = [["", "Todas"], ["aberto", "Em aberto"], ["vencidos", "Vencidas"], ["quitado", dominio === "RECEBER" ? "Recebidas" : "Pagas"]];
+  const sucesso = primeiroParametro(parametros.ok);
+  const mensagemOk = sucesso && <div role="status"><Card nivel="otimo" className="mb-4 p-4 text-sm">{mensagemUnificacao(sucesso)}</Card></div>;
   return <ProvedorRateioDespesa><div>
     <PageHeader titulo={titulo}
-      descricao={dominio === "RECEBER" ? "Para registrar um recebimento, use a ação de baixa na linha do título em aberto." : listaFinanceira ? "Lançamentos do Widesys e registros manuais do Brisa." : "Consulte os dados e a origem de cada cadastro."}
+      descricao={dominio === "RECEBER" && itensTabela.some(item => item.hrefBaixaRecebimento) ? "Recebeu um valor? Localize a conta e clique em Dar baixa para registrar o valor total ou parcial." : undefined}
       acoes={<>
         {!fonteFinanceiraUnica && nativo && podeAbrirRota(acesso, nativo.href.split("?")[0]) ? <Link prefetch={false} href={nativo.href} className={btnSecundario}>{nativo.rotulo}</Link> : null}
         {permiteVerRateio && <>
@@ -155,13 +145,14 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
           {podeAbrirRota(acesso, "/cadastros/fornecedores") && <Link href="/cadastros/fornecedores" prefetch={false} className={btnSecundario}>Fornecedores</Link>}
           {acesso.perfil === "ADMINISTRADOR" && <CategoriasDespesaBotao />}
         </>}
-        {novoLancamento && <Link href={novoLancamento.href} prefetch={false} className={btnPrimario}>{novoLancamento.rotulo}</Link>}
+        {acoesCadastro}
+        {novoLancamento && <Link href={novoLancamento.href + retornoNovo} prefetch={false} className={btnPrimario}>{novoLancamento.rotulo}</Link>}
       </>}
     />
-    <nav aria-label={listaFinanceira ? "Listas do financeiro" : "Operação unificada"} className="mb-5 flex flex-wrap gap-1.5 rounded-xl border border-contorno bg-carta p-2">{abasVisiveis.map((aba) => <Link prefetch={false} key={aba.dominio} href={aba.href} aria-current={aba.dominio === dominio ? "page" : undefined} className={`rounded-lg px-3 py-2 text-xs font-semibold ${aba.dominio === dominio ? "bg-oliva/10 text-oliva-escura" : "text-tinta-suave hover:bg-slate-50"}`}>{aba.titulo}</Link>)}</nav>
     {primeiroParametro(parametros.erro) ? <Card nivel="critico" className="mb-4 p-4 text-sm">{primeiroParametro(parametros.erro)}</Card> : null}
-    {primeiroParametro(parametros.ok) ? <Card nivel="otimo" className="mb-4 p-4 text-sm">{mensagemUnificacao(primeiroParametro(parametros.ok)!)}</Card> : null}
-    <ResumoOperacaoUnificada
+    {!conteudoJanela && mensagemOk}
+    {fonteFinanceiraUnica && <ResumoOperacaoUnificada
+      aReceber={dominio === "RECEBER"}
       financeiro={financeiro}
       movimento={movimento}
       fonteFinanceiraUnica={fonteFinanceiraUnica}
@@ -174,13 +165,14 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
       vinculados={!financeiro && !movimento ? dados.resumo.vinculados : 0}
       pendentes={dados.resumo.pendentes}
       quarentena={dados.resumo.quarentena}
-    />
+    />}
     <div id="lista-lancamentos" className="scroll-mt-20" />
     <Card className="overflow-hidden">
-      <nav aria-label="Atalhos por situação" className="flex flex-wrap gap-2 border-b border-contorno p-4">{atalhos.map(([valor, rotulo]) => <Link prefetch={false} key={valor} href={hrefLista({ estado: valor })} aria-current={estado === valor ? "page" : undefined} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${estado === valor ? "border-oliva bg-oliva/10 text-oliva-escura" : "border-contorno text-tinta-suave hover:bg-slate-50"}`}>{rotulo}</Link>)}</nav>
-      <FiltrosOperacaoUnificada base={base} dominio={dominio ?? ""} dominioFixo={Boolean(dominioFixo)} dominiosDisponiveis={!fonteFinanceiraUnica ? DOMINIOS_CADASTRAIS : undefined} financeiro={financeiro} movimento={movimento} baixa={baixa} fonteFinanceiraUnica={fonteFinanceiraUnica} q={q} origem={origem} estado={estado} mes={mes} de={de} ate={ate} papel={papel} vencidos={vencidos} porPagina={porPagina} />
-      {financeiro || movimento || baixa ? <p className="border-b border-contorno px-4 py-2 text-[10px] leading-relaxed text-tinta-suave">{financeiro ? "Mês e intervalo usam a competência do título; no intervalo, ela corresponde ao primeiro dia do mês. Sem competência, usam o vencimento e, na falta dele, a data do registro." : "Mês e intervalo usam a data do movimento ou da baixa. Quando ausente, usam o vencimento e depois a competência, considerada no primeiro dia do mês."}</p> : null}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-contorno bg-slate-50/60 px-4 py-3 text-xs text-tinta-suave"><span>{dados.total} registro(s) · página {dados.pagina} de {dados.paginas || 1}</span><span>{fonteFinanceiraUnica ? "Os totais incluem os lançamentos válidos." : "A origem de cada cadastro está indicada na lista."}</span></div>
+      {financeiro && <nav aria-label="Atalhos por situação" className="grid grid-cols-2 gap-2 border-b border-contorno p-3 text-center sm:flex sm:flex-wrap sm:p-4">{atalhos.map(([valor, rotulo]) => <Link prefetch={false} key={valor} href={hrefLista({ situacao: valor })} aria-current={situacaoAtual === valor ? "page" : undefined} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${situacaoAtual === valor ? "border-oliva bg-oliva/10 text-oliva-escura" : "border-contorno text-tinta-suave hover:bg-slate-50"}`}>{rotulo}</Link>)}</nav>}
+      <FiltrosOperacaoUnificada key={"filtros:" + hrefLista({})} situacao={situacao} base={base} dominio={dominio ?? ""} dominioFixo={Boolean(dominioFixo)} dominiosDisponiveis={!fonteFinanceiraUnica ? DOMINIOS_CADASTRAIS : undefined} financeiro={financeiro} movimento={movimento} baixa={baixa} fonteFinanceiraUnica={fonteFinanceiraUnica} q={q} origem={origem} estado={estado} mes={mes} de={de} ate={ate} papel={papel} vencidos={vencidos} porPagina={porPagina} />
+      <div className="border-b border-contorno bg-slate-50/60 px-4 py-2 text-xs text-tinta-suave" role="status">
+        {dados.total} {dados.total === 1 ? "registro" : "registros"}{dados.paginas > 1 && ` · página ${dados.pagina} de ${dados.paginas}`}
+      </div>
       <TabelaOperacaoUnificada
         key={contexto?.retorno ?? hrefLista({ pagina: dados.pagina })}
         itens={itensTabela} financeiro={financeiro} exibirDominio={!dominioFixo}
@@ -188,8 +180,8 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
         exclusaoLote={permiteExcluir && contexto && (dominio === "RECEBER" || dominio === "PAGAR")
           ? { dominio, contexto: contexto.retorno } : undefined}
       />
-      <div className="flex items-center justify-between gap-3 border-t border-contorno p-4"><span className="text-xs text-tinta-suave">A origem e as decisões ficam registradas no histórico.</span><div className="flex gap-2">{dados.pagina > 1 ? <Link prefetch={false} className={btnSecundario} href={hrefPagina(dados.pagina - 1)}>Anterior</Link> : null}{dados.pagina < dados.paginas ? <Link prefetch={false} className={btnSecundario} href={hrefPagina(dados.pagina + 1)}>Próxima</Link> : null}</div></div>
+      {dados.paginas > 1 && <div className="flex justify-end border-t border-contorno p-4"><div className="flex gap-2">{dados.pagina > 1 ? <Link prefetch={false} className={btnSecundario} href={hrefPagina(dados.pagina - 1)}>Anterior</Link> : null}{dados.pagina < dados.paginas ? <Link prefetch={false} className={btnSecundario} href={hrefPagina(dados.pagina + 1)}>Próxima</Link> : null}</div></div>}
     </Card>
-    {conteudoJanela && contexto ? <JanelaContextual titulo={painel === "excluir" ? "Excluir ou restaurar registro" : painel === "baixa" ? "Baixa do título" : "Detalhes do lançamento"} retorno={contexto.retorno} selecao={`${chaveSelecionada}:${painel}`}>{conteudoJanela}</JanelaContextual> : null}
+    {conteudoJanela && contexto ? <JanelaContextual titulo={painel === "excluir" ? "Excluir ou restaurar registro" : painel === "baixa" ? "Baixa do título" : "Detalhes do lançamento"} retorno={contexto.retorno} selecao={`${chaveSelecionada}:${painel}`}>{mensagemOk}{conteudoJanela}</JanelaContextual> : null}
   </div></ProvedorRateioDespesa>;
 }

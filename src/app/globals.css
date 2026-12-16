@@ -869,6 +869,81 @@ svg.grafico-executivo {
   }
 }
 
+.tabela .rotulo-data {
+  display: none;
+}
+
+/* A mesma linha vira um bloco quando já não cabem os dados e as ações. */
+@container brisa-tabela (max-width: 46rem) {
+  .tabela-operacional,
+  .tabela-operacional > :is(thead, tbody),
+  .tabela-operacional > thead > tr {
+    display: block;
+    min-width: 0;
+  }
+  .tabela-operacional > thead > tr > th:not(:first-child) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .tabela-operacional > thead > tr > th:first-child {
+    display: block;
+    padding-inline: 16px;
+  }
+  .tabela-operacional > tbody > tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 12px;
+    padding: 16px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--contorno);
+  }
+  .tabela-operacional > tbody > tr > td:not(.tabela-valor-separado) {
+    display: block;
+    position: static;
+    grid-column: 1 / -1;
+    padding: 0;
+    min-width: 0;
+    max-width: none;
+    width: auto;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .tabela-operacional > tbody > tr > td:nth-child(2):not(.tabela-valor-separado) {
+    grid-column: 1;
+  }
+  .tabela-operacional > tbody > tr > td.data-registro:not(.tabela-valor-separado) {
+    grid-column: 2;
+    text-align: right;
+  }
+  .tabela-operacional .rotulo-data {
+    display: block;
+    font-size: 11px;
+  }
+  .tabela-operacional .tabela-valores-financeiros {
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: #f6f9f9;
+  }
+  .tabela-operacional .tabela-valores-financeiros dt {
+    font-size: 12px;
+  }
+  .tabela-operacional > tbody > tr > td:last-child:not([colspan]) > div {
+    max-width: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 6px 14px;
+  }
+}
+
 @media print {
   .app-content :is(.overflow-x-auto, .tabela-scroll):has(> .tabela) {
     overflow: visible;

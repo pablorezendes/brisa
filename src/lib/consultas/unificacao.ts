@@ -85,6 +85,11 @@ function filtrarLista({ linhas, decisoes, perfil }: Awaited<ReturnType<typeof le
     const data = dataOperacionalUnificada(l);
     if (de && (!data || data < de)) return false;
     if (ate && (!data || data > ate)) return false;
+    if ((filtros.situacao || filtros.vencidos) && (l.dominio === "PAGAR" || l.dominio === "RECEBER")) {
+      if (l.estado !== "ATIVO" || !l.contabiliza || l.cancelado || l.informativo || l.aberto == null) return false;
+      if (filtros.situacao === "aberto" && l.aberto <= 0) return false;
+      if (filtros.situacao === "quitado" && l.aberto !== 0) return false;
+    }
     if (filtros.vencidos && !venceu(l,hoje)) return false;
     if (filtros.papel && !l.papeis?.includes(filtros.papel)) return false;
     return true;
@@ -114,12 +119,13 @@ function filtrarLista({ linhas, decisoes, perfil }: Awaited<ReturnType<typeof le
   const porPagina = Number.isSafeInteger(filtros.porPagina) && filtros.porPagina! > 0 ? Math.min(filtros.porPagina!,100) : 25;
   const paginas = Math.max(1,Math.ceil(resultado.length/porPagina));
   const pagina = Math.min(Number.isSafeInteger(filtros.pagina) && filtros.pagina! > 0 ? filtros.pagina! : 1,paginas);
-  return { itens: resultado.slice((pagina-1)*porPagina,pagina*porPagina), total: resultado.length, pagina, paginas, porPagina, resumo, sincronizado: decisoes.length > 0 };
+  return { itens: resultado.slice((pagina-1)*porPagina,pagina*porPagina).map(linha => ({ ...linha, vencido: venceu(linha, hoje) })), total: resultado.length, pagina, paginas, porPagina, resumo, sincronizado: decisoes.length > 0 };
 }
 
 export async function detalheUnificado(chave: string, buscaDestino?: string) {
   const { linhas, fontes, perfil } = await ler();
-  const registro = linhas.find(l => l.chave === chave);
+  const encontrado = linhas.find(l => l.chave === chave);
+  const registro = encontrado && { ...encontrado, vencido: venceu(encontrado, hojeUnificacao()) };
   if (!registro || (!perfilPodeVerComissoes(perfil) && parametroReservado(registro))) return null;
   const chaves = new Set(registro.candidatos.map(c => c.chave));
   const busca = normalizar(buscaDestino?.slice(0,120));

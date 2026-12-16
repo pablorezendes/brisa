@@ -6,63 +6,31 @@ import { exigirPermissaoFinanceira } from "@/lib/autorizacao";
 import { prisma } from "@/lib/db";
 import { listarContratosParaRecebimento } from "@/lib/consultas/contratos-para-recebimento";
 import { hojeISO } from "@/lib/dominio/periodo";
-import { FormularioLancamentoManual } from "@/components/formulario-lancamento-manual";
-import { btnSecundario, Card, inputBase, PageHeader } from "@/components/ui";
+import { voltarParaContas } from "@/lib/interface/retorno-nova-conta";
+import { FormularioReceber } from "./formulario-receber";
+import { btnSecundario, Card, PageHeader } from "@/components/ui";
 import { salvarRecebimentoManual } from "./actions";
 
 export const metadata = { title: "Nova conta a receber — Brisa" };
 
-export default async function PaginaNovaContaReceber() {
+export default async function PaginaNovaContaReceber({ searchParams }: { searchParams?: Promise<{ voltar?: string | string[] }> } = {}) {
   await exigirPaginaAcesso("/recebimentos/novo");
   await exigirPermissaoAcesso("recebimentos.editar", { global: true });
   await exigirPermissaoFinanceira("CONCILIAR_PAGAMENTOS");
   const permiteReceber = pode(await acessoAtual(), "caixa.editar");
   const contratos = await listarContratosParaRecebimento(prisma);
-  const campo = `${inputBase} mt-1 w-full`;
+  const cancelar = voltarParaContas("/recebimentos", (await searchParams)?.voltar);
 
   return (
     <>
-      <PageHeader titulo="Nova conta a receber" descricao="Escolha o contrato e informe os dados da cobrança." />
+      <PageHeader titulo="Nova conta a receber" descricao="Escolha o contrato e informe o valor a cobrar."
+        acoes={<Link className={btnSecundario} href={cancelar}>Voltar para contas a receber</Link>} />
       <Card className="max-w-3xl p-5">
         {contratos.length ? (
-          <FormularioLancamentoManual acao={salvarRecebimentoManual.bind(null, randomUUID())} cancelar="/recebimentos">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-semibold sm:col-span-2">Contrato
-                <select className={campo} name="contratoId" required defaultValue="">
-                  <option value="" disabled>Selecione o contrato</option>
-                  {contratos.map(contrato => (
-                    <option key={contrato.valor} value={contrato.valor}>
-                      {contrato.rotulo}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm font-semibold">Valor (R$)<input className={campo} name="valor" inputMode="decimal" placeholder="0,00" required /></label>
-              <label className="text-sm font-semibold">Vencimento<input className={campo} type="date" name="vencimento" defaultValue={hojeISO()} required /></label>
-              <label className="text-sm font-semibold sm:col-span-2">Descrição<input className={campo} name="descricao" required maxLength={500} /></label>
-            </div>
-            {permiteReceber && <details className="rounded-lg border border-contorno p-3">
-              <summary className="cursor-pointer text-sm font-semibold">Já foi recebido</summary>
-              <p className="mt-2 text-sm text-tinta-suave">Informe a data para registrar a entrada no caixa. Deixe o valor recebido vazio se a conta foi quitada.</p>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                <label className="text-sm">Data do recebimento<input className={campo} type="date" name="dataPagamento" /></label>
-                <label className="text-sm">Valor recebido (R$)<input className={campo} name="recebido" inputMode="decimal" placeholder="Valor integral" /></label>
-                <label className="text-sm sm:col-span-2">Forma de recebimento
-                  <select className={campo} name="via">
-                    <option value="PIX">Pix</option>
-                    <option value="BOLETO">Boleto</option>
-                    <option value="DINHEIRO">Dinheiro</option>
-                    <option value="TRANSFERENCIA">Transferência</option>
-                  </select>
-                </label>
-              </div>
-            </details>}
-          </FormularioLancamentoManual>
+          <FormularioReceber acao={salvarRecebimentoManual.bind(null, randomUUID())} cancelar={cancelar}
+            hoje={hojeISO()} permiteReceber={permiteReceber} contratos={contratos} />
         ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-tinta-suave">Não há contratos vigentes disponíveis para esta cobrança.</p>
-            <Link href="/recebimentos" className={btnSecundario}>Voltar</Link>
-          </div>
+          <p className="text-sm text-tinta-suave">Não há contratos vigentes disponíveis para esta cobrança.</p>
         )}
       </Card>
     </>

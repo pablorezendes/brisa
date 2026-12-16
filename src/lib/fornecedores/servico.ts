@@ -73,32 +73,51 @@ export async function resolverFornecedorDespesa(tx: Tx, id: string): Promise<For
   return p;
 }
 export async function salvarFornecedor(db: PrismaClient, input: SalvarFornecedorEntrada, ator: Ator): Promise<FornecedorCadastro> {
+  return salvarPessoaBrisa(db, input, ator, "FORNECEDOR");
+}
+
+// Cadastros feitos pelo Brisa compartilham as mesmas regras de documento, contatos,
+// permissões e idempotência. Inquilinos usam o fluxo próprio de locação.
+export const PAPEIS_CADASTRO = {
+  PROPRIETARIO: "Proprietário",
+  BENEFICIARIO: "Beneficiário",
+  FIADOR: "Fiador",
+  AVALISTA: "Avalista",
+  INTERESSADO: "Interessado",
+  COMPRADOR: "Comprador",
+  CORRETOR: "Corretor",
+  FUNCIONARIO: "Funcionário",
+} as const;
+
+export async function salvarPessoaBrisa(db: PrismaClient, input: SalvarFornecedorEntrada, ator: Ator, perfil: string): Promise<FornecedorCadastro> {
+  const fornecedor = perfil === "FORNECEDOR";
+  if (!fornecedor && !Object.hasOwn(PAPEIS_CADASTRO, perfil)) throw new ErroFornecedor("CAMPO_INVALIDO", "Escolha o tipo de cadastro.");
   if (!input || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.requestId)) throw new ErroFornecedor("REQUISICAO_INVALIDA", "Reabra o cadastro e tente novamente.");
   const nome = texto(input.nome, 250, true)!; const cpfCnpj = documento(input.cpfCnpj); const email = texto(input.email, 200)?.toLowerCase() ?? null;
   const telefone = texto(input.telefone, 40); const telefoneNorm = telefone?.replace(/\D/g, "") ?? null;
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ErroFornecedor("EMAIL_INVALIDO", "Confira o e-mail do fornecedor.");
-  if (telefone && (!telefoneNorm || telefoneNorm.length < 8 || telefoneNorm.length > 15 || !/^[+()\d\s.-]+$/.test(telefone))) throw new ErroFornecedor("TELEFONE_INVALIDO", "Confira o telefone do fornecedor.");
-  const id = input.id ? texto(input.id, 100, true)! : `fornecedor-${input.requestId}`;
-  const dados = { nome, cpfCnpj, email, telefone };
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ErroFornecedor("EMAIL_INVALIDO", "Confira o e-mail informado.");
+  if (telefone && (!telefoneNorm || telefoneNorm.length < 8 || telefoneNorm.length > 15 || !/^[+()\d\s.-]+$/.test(telefone))) throw new ErroFornecedor("TELEFONE_INVALIDO", "Confira o telefone informado.");
+  const id = input.id ? texto(input.id, 100, true)! : `${fornecedor ? "fornecedor" : "pessoa"}-${input.requestId}`;
+  const dados = { nome, cpfCnpj, email, telefone, ...(fornecedor ? {} : { perfil }) };
   try {
     return await db.$transaction(async tx => {
       await autorizar(tx, ator, true);
       const atual = await tx.pessoa.findUnique({ where: { id } });
-      if (input.id && !atual) throw new ErroFornecedor("NAO_ENCONTRADO", "O fornecedor não foi encontrado.");
+      if (input.id && !atual) throw new ErroFornecedor("NAO_ENCONTRADO", "O cadastro não foi encontrado.");
       if (atual && !await recursoEstaAtivo(tx, "PESSOA", id)) throw new ErroFornecedor("INATIVO", "O cadastro foi excluído ou mesclado. Confira a lixeira.");
-      if (atual?.origem !== "BRISA" && atual) throw new ErroFornecedor("ORIGEM_PROTEGIDA", "Os dados importados são preservados. Use o cadastro de origem para conferir este fornecedor.");
+      if (atual?.origem !== "BRISA" && atual) throw new ErroFornecedor("ORIGEM_PROTEGIDA", "Os dados importados são preservados. Consulte o cadastro de origem.");
       if (atual && !input.id) {
         if (atual.snapshot !== JSON.stringify(dados)) throw new ErroFornecedor("REQUISICAO_REUTILIZADA", "Esta solicitação já foi usada. Reabra o cadastro.");
         return serializar(await tx.pessoa.findUniqueOrThrow({ where: { id }, select: cadastro }));
       }
-      if (atual && (atual.atualizadoEm.toISOString() !== input.atualizadoEm || !await tx.pessoaPapel.count({ where: { pessoaId: id, papel: "FORNECEDOR" } }))) throw new ErroFornecedor("VERSAO_DESATUALIZADA", "O cadastro mudou. Atualize a lista antes de editar novamente.");
+      if (atual && (atual.atualizadoEm.toISOString() !== input.atualizadoEm || !await tx.pessoaPapel.count({ where: { pessoaId: id, papel: perfil } }))) throw new ErroFornecedor("VERSAO_DESATUALIZADA", "O cadastro mudou. Atualize a lista antes de editar novamente.");
       await conferirDuplicadas(tx, cpfCnpj, id);
       const info = { nome, nomeNorm: normalizar(nome), cpfCnpj, tipoPessoa: cpfCnpj?.length === 14 ? "JURIDICA" : cpfCnpj?.length === 11 ? "FISICA" : "DESCONHECIDA", snapshot: JSON.stringify(dados), snapshotHash: hash(dados) };
       if (atual) await tx.pessoa.update({ where: { id }, data: { ...info, legadoId: cpfCnpj ? `DOCUMENTO:${cpfCnpj}` : id } });
       else {
         await tx.pessoa.create({ data: { id, origem: "BRISA", legadoId: cpfCnpj ? `DOCUMENTO:${cpfCnpj}` : id, ...info, criadoPorOrigem: ator.id } });
-        const papel = { papel: "FORNECEDOR" };
-        await tx.pessoaPapel.create({ data: { pessoaId: id, origem: "BRISA", legadoId: id, papel: "FORNECEDOR", snapshot: JSON.stringify(papel), snapshotHash: hash(papel) } });
+        const papel = { papel: perfil };
+        await tx.pessoaPapel.create({ data: { pessoaId: id, origem: "BRISA", legadoId: id, papel: perfil, snapshot: JSON.stringify(papel), snapshotHash: hash(papel) } });
       }
       await tx.pessoaEmail.deleteMany({ where: { pessoaId: id, origem: "BRISA", legadoId: id } });
       await tx.pessoaTelefone.deleteMany({ where: { pessoaId: id, origem: "BRISA", legadoId: id } });
@@ -107,7 +126,7 @@ export async function salvarFornecedor(db: PrismaClient, input: SalvarFornecedor
       return serializar(await tx.pessoa.findUniqueOrThrow({ where: { id }, select: cadastro }));
     }, { maxWait: 5000, timeout: 15000 });
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new ErroFornecedor("DOCUMENTO_EXISTENTE", "Este fornecedor já foi cadastrado. Busque o cadastro existente antes de continuar.");
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new ErroFornecedor("DOCUMENTO_EXISTENTE", "Este documento já foi cadastrado. Busque o cadastro existente antes de continuar.");
     throw e;
   }
 }

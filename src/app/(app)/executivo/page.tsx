@@ -101,7 +101,7 @@ export default async function PaginaExecutivo({
   const perfilFinanceiro = acesso.perfil === "ADMINISTRADOR" || acesso.perfil === "FINANCEIRO";
   const podeVerTitulos = perfilFinanceiro && podeAbrirRota(acesso, "/financeiro/contas-a-receber");
   const podeVerDespesas = perfilFinanceiro && podeAbrirRota(acesso, "/financeiro/contas-a-pagar");
-  const podeVerMovimentos = perfilFinanceiro && podeAbrirRota(acesso, "/financeiro/movimentacoes");
+  const podeVerMovimentos = perfilFinanceiro && podeAbrirRota(acesso, "/financeiro/movimentacoes") && podeAbrirRota(acesso, "/caixa");
   // Distribuição dos recebimentos por empreendimento.
   const empOrdenados = vm.porEmp
     .filter((e) => e.recebido > 0 && e.nome !== "Sem empreendimento identificado")
@@ -137,7 +137,7 @@ export default async function PaginaExecutivo({
       nivel: "critico",
       titulo: "Cobranças acima de 30 dias",
       texto: `${gravesQtde} ${gravesQtde === 1 ? "cobrança passou" : "cobranças passaram"} de 30 dias do vencimento ${vm.naJanela}. Essas encabeçam a lista de hoje.`,
-      acao: podeVerTitulos ? { rotulo: "Conferir cobranças", href: `/financeiro/contas-a-receber?${qsFinanceiro}&vencidos=1` } : undefined,
+      acao: podeVerTitulos ? { rotulo: "Conferir cobranças", href: `/recebimentos?${qsFinanceiro}&vencidos=1` } : undefined,
     });
   }
   if (nvTaxa !== "otimo" && vm.taxa !== null) {
@@ -145,7 +145,7 @@ export default async function PaginaExecutivo({
       nivel: nvTaxa,
       titulo: "Taxa de recebimento abaixo de 95%",
       texto: `Entrou ${pct(vm.taxa)} do devido — ${formatarBRL(vm.recebido)} de ${formatarBRL(vm.devido)}. A diferença está nos ${vm.inadQtde} pendentes listados abaixo.`,
-      acao: podeVerTitulos ? { rotulo: "Contas a receber", href: `/financeiro/contas-a-receber?${qsFinanceiro}` } : undefined,
+      acao: podeVerTitulos ? { rotulo: "Contas a receber", href: `/recebimentos?${qsFinanceiro}` } : undefined,
     });
   }
   if (vm.temCaixa && vm.saldoCaixa < 0) {
@@ -153,7 +153,7 @@ export default async function PaginaExecutivo({
       nivel: "critico",
       titulo: periodo ? "Caixa negativo no período" : "Caixa negativo no mês",
       texto: `Saíram ${formatarBRL(Math.abs(vm.saldoCaixa))} a mais do que entraram ${vm.naJanela}. Verifique os centros de custo antes de fechar.`,
-      acao: podeVerMovimentos ? { rotulo: "Ver movimentos", href: `/financeiro/movimentacoes?${qsFinanceiro}` } : undefined,
+      acao: podeVerMovimentos ? { rotulo: "Ver movimentos", href: `/caixa?${qsFinanceiro}` } : undefined,
     });
   }
 
@@ -244,7 +244,7 @@ export default async function PaginaExecutivo({
           }
           detalhe="pagamentos dos títulos da competência"
           nivel={periodo ? "info" : nivelVariacao(vm.recebido, mesAnterior?.recebido ?? null)}
-          href={podeVerTitulos ? `/financeiro/contas-a-receber?${qsFinanceiro}` : undefined}
+          href={podeVerTitulos ? `/recebimentos?${qsFinanceiro}` : undefined}
           ajuda="Valor pago dos títulos incluídos na janela pela competência. Consulte as entradas de caixa pela data da movimentação."
         />
         <Kpi
@@ -252,7 +252,7 @@ export default async function PaginaExecutivo({
           valor={<Dinheiro centavos={vm.devido} destaque />}
           detalhe="títulos a receber incluídos na soma"
           nivel="info"
-          href={podeVerTitulos ? `/financeiro/contas-a-receber?${qsFinanceiro}` : undefined}
+          href={podeVerTitulos ? `/recebimentos?${qsFinanceiro}` : undefined}
           ajuda="Valor devido nos títulos a receber da janela selecionada."
         />
         <Kpi
@@ -302,7 +302,7 @@ export default async function PaginaExecutivo({
               ? `${gravesQtde} ${gravesQtde === 1 ? "cobrança já passou" : "cobranças já passaram"} de 30 dias — comece por elas.`
               : undefined
           }
-          href={podeVerTitulos ? `/financeiro/contas-a-receber?${qsFinanceiro}` : undefined}
+          href={podeVerTitulos ? `/recebimentos?${qsFinanceiro}` : undefined}
           ajuda={`Saldo das cobranças ${periodo ? "da janela" : "do mês"} após descontar o que já foi recebido. Registre pagamentos parciais com data e via; a pendência só some na quitação.`}
         />
       </div>
@@ -338,7 +338,7 @@ export default async function PaginaExecutivo({
               ? "Saiu mais do que entrou — confira os centros de custo dos lançamentos."
               : undefined
           }
-          href={podeVerMovimentos ? `/financeiro/movimentacoes?${qsFinanceiro}` : undefined}
+          href={podeVerMovimentos ? `/caixa?${qsFinanceiro}` : undefined}
           ajuda="Entradas menos saídas dos movimentos. Transferências internas ficam fora do saldo."
         />
         <Kpi
@@ -662,7 +662,7 @@ export default async function PaginaExecutivo({
           {podeVerTitulos && vm.pendentes.length > 10 ? (
             <p className="mt-2 text-xs text-tinta-suave">
               Mostrando 10 de {vm.pendentes.length} — lista completa em{" "}
-              <Link href={`/financeiro/contas-a-receber?${qsFinanceiro}`} className="font-semibold text-oliva-escura hover:underline">
+              <Link href={`/recebimentos?${qsFinanceiro}`} className="font-semibold text-oliva-escura hover:underline">
                 Contas a receber
               </Link>
               .

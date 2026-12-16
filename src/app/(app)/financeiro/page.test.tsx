@@ -48,15 +48,18 @@ describe("resumo financeiro", () => {
     expect(html).toContain("700,00");
     expect(html).not.toContain("9.999,99");
     expect(html).toContain("valor-sigilo-real");
-    expect(html).toContain("registrados no Widesys");
-    expect(html).toContain('href="/financeiro/dados"');
-    expect(html).toContain("Dados do Widesys");
+    expect(html).toContain("Nova conta a receber");
+    expect(html).toContain("Nova conta a pagar");
+    expect(html).toContain("Dar baixa");
+    expect(html).toContain("Novo movimento");
+    expect(html).not.toContain('href="/financeiro/dados"');
+    expect(html).not.toContain("Dados do Widesys");
     expect(html).not.toContain("Planilhas importadas");
     expect(html).not.toContain("Confirme a decisão");
     expect(html).toContain('href="/recebimentos?mes=2026-10"');
     expect(html).toContain('href="/financeiro/contas-a-pagar?mes=2026-10"');
     expect(html).toContain('href="/caixa?mes=2026-10"');
-    expect(html).toContain('href="/paineis/cobranca?mes=2026-10"');
+    expect(html).toContain('href="/recebimentos?mes=2026-10&amp;vencidos=1"');
     expect(html).toContain('href="/financeiro?mes=2026-09"');
     expect(html).toContain('href="/financeiro?mes=2026-11"');
     expect(html).not.toContain("Livro-caixa original");
@@ -74,13 +77,14 @@ describe("resumo financeiro", () => {
     expect(html).not.toContain('href="/financeiro/dados"');
     expect(html).not.toContain('href="/financeiro/contas-a-pagar');
     expect(html).not.toContain('href="/financeiro/migracao-widesys');
-    expect(html).toContain('href="/recebimentos?mes=2026-10"');
+    expect(html).toContain('href="/carteira?aba=financeiro&amp;mes=2026-10"');
+    expect(html).not.toContain('href="/recebimentos');
   });
 
   it("respeita perfis exclusivos mesmo quando a permissão de rota foi concedida", async () => {
     mocks.acesso.mockResolvedValue(politica({ permissoesExtras: '["cadastros.sensiveis","unificacao.ver","importacoes.ver","fiscal.ver","comunicacoes.ver"]' }));
     const html = renderToStaticMarkup(await PaginaFinanceiro({ searchParams: Promise.resolve({ mes: "2026-10" }) }));
-    expect(html).toContain('href="/financeiro/dados"');
+    expect(html).not.toContain('href="/financeiro/dados"');
     expect(html).not.toContain('href="/financeiro/migracao-widesys"');
     expect(html).not.toContain('href="/financeiro/importacoes"');
     expect(html).not.toContain('href="/financeiro/notas-fiscais"');
@@ -91,7 +95,8 @@ describe("resumo financeiro", () => {
     mocks.acesso.mockResolvedValue(politica({ permissoesExtras: '["cadastros.sensiveis"]', permissoesNegadas: '["caixa.ver"]' }));
     const html = renderToStaticMarkup(await PaginaFinanceiro({ searchParams: Promise.resolve({ mes: "2026-10" }) }));
     expect(html).not.toContain('href="/caixa');
-    expect(html).toContain("Saldo de entradas e saídas");
+    expect(html).not.toContain("Saldo de entradas e saídas");
+    expect(mocks.listar).not.toHaveBeenCalledWith(expect.objectContaining({ dominio: "MOVIMENTO" }));
   });
 
   it("usa a competência padrão quando o mês é inválido", async () => {

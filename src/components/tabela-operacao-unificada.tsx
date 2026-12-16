@@ -24,6 +24,8 @@ export type LinhaTabelaOperacao = {
   origens: OrigemDados[];
   papeis: string[];
   estado: EstadoUnificacao;
+  vencido?: boolean;
+  ocultarDetalhe?: boolean;
   conferidoManualmente?: boolean;
   conferidoPorRegra?: boolean;
   conferidoNaOrigem?: boolean;
@@ -41,7 +43,7 @@ export type LinhaTabelaOperacao = {
   hrefDetalhe: string;
   hrefCadastro: string | null;
   exclusao: { href: string; rotulo: string } | null;
-  rateio?: { id?: string; origemChave?: string };
+  rateio?: { pagar?: boolean; id?: string; origemChave?: string };
   revisaoRecebimento?: boolean;
   hrefBaixaRecebimento?: string;
 };
@@ -92,8 +94,8 @@ function TabelaComSelecao(props: PropriedadesTabela) {
     excluir: (chave: string) => abrir([chave]),
   };
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-contorno bg-slate-50/70 px-4 py-3">
-      <div className="min-w-0"><p className="text-sm font-semibold" role="status" aria-live="polite">{atuais.length ? `${atuais.length} registro(s) selecionado(s)` : props.conferenciaLote ? "Selecione os lançamentos para conferir em lote" : "Selecione os lançamentos que deseja excluir"}</p><p className="mt-1 text-[11px] text-tinta-suave">Seleção somente desta página. Ao trocar filtros ou página, a seleção é limpa.</p></div>
+    <div hidden={!atuais.length} className={atuais.length ? "flex flex-wrap items-center justify-between gap-3 border-b border-contorno bg-slate-50/70 px-4 py-3" : "hidden"}>
+      <div className="min-w-0"><p className="text-sm font-semibold" role="status" aria-live="polite">{`${atuais.length} registro(s) selecionado(s)`}</p><p className="mt-1 text-[11px] text-tinta-suave">Seleção somente desta página. Ao trocar filtros ou página, a seleção é limpa.</p></div>
       <div className="flex min-w-0 flex-wrap gap-2">
         <button type="button" className={btnSecundario} disabled={!atuais.length || ocupado} onClick={() => setSelecionados([])}>Limpar seleção</button>
         {props.conferenciaLote && <button type="button" className={`${btnPrimario} whitespace-normal text-center`} disabled={!conferenciaAtual.length || ocupado} onClick={() => { setMensagem(null); setConferencia(conferenciaAtual); }} aria-haspopup="dialog">Marcar selecionados como conferidos{conferenciaAtual.length ? ` (${conferenciaAtual.length})` : ""}</button>}
@@ -115,17 +117,16 @@ type ControleSelecao = { selecionados: string[]; permitidas: string[]; excluivei
 
 function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, contextual }: PropriedadesTabela, selecao?: ControleSelecao) {
   // O GET da própria lista reabre a janela com todos os filtros preservados.
-  // Evita depender da transição RSC para abrir detalhes em listas extensas.
-  const LinkRegistro = contextual ? "a" : Link;
-  const propsLinkRegistro = contextual ? {} : { prefetch: false as const };
+  const LinkRegistro = Link;
+  const propsLinkRegistro = { prefetch: false as const, scroll: !contextual };
   const rotuloPago = exibirDominio || !itens.length ? "Pago / recebido" : itens.every(item => item.dominio === "RECEBER") ? "Recebido" : "Pago";
-  return <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Tabela com rolagem horizontal" tabIndex={0}>
-    <table className={`tabela tabela--acoes${financeiro && !exibirDominio ? " tabela-financeira" : ""}`}>
+  return <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Lista de registros" tabIndex={0}>
+    <table className={`tabela tabela--acoes${!exibirDominio ? " tabela-operacional" : ""}${financeiro && !exibirDominio ? " tabela-financeira" : ""}`}>
       <thead><tr>
-        <th>{selecao ? <label className="flex items-center gap-3"><input type="checkbox" checked={selecao.todos} disabled={!selecao.permitidas.length || selecao.ocupado} ref={elemento => { if (elemento) elemento.indeterminate = !!selecao.selecionados.length && !selecao.todos; }} onChange={selecao.alternarTodos} aria-label="Selecionar todos os registros desta página" className="h-4 w-4 shrink-0 accent-oliva" /><span>Registro · de onde veio</span></label> : "Registro · de onde veio"}</th>
+        <th>{selecao ? <label className="flex items-center gap-3"><input type="checkbox" checked={selecao.todos} disabled={!selecao.permitidas.length || selecao.ocupado} ref={elemento => { if (elemento) elemento.indeterminate = !!selecao.selecionados.length && !selecao.todos; }} onChange={selecao.alternarTodos} aria-label="Selecionar todos os registros desta página" className="h-4 w-4 shrink-0 accent-oliva" /><span>Registro</span></label> : "Registro"}</th>
         {exibirDominio ? <th>Tipo</th> : null}
-        <th>Situação · efeito nos totais</th><th>Data / competência</th>
-        {financeiro ? <><th className="tabela-valor-separado text-right!">Devido</th><th className="tabela-valor-separado text-right!">{rotuloPago}</th><th className="tabela-valor-separado text-right!">Aberto</th>{!exibirDominio ? <th className="tabela-valores-agrupados text-right!">Valores</th> : null}</> : exibirValor ? <th className="text-right!">Valor</th> : null}
+        <th>Situação</th><th>{financeiro ? "Vencimento" : "Data"}</th>
+        {financeiro ? <><th className="tabela-valor-separado text-right!">Devido</th><th className="tabela-valor-separado text-right!">{rotuloPago}</th><th className="tabela-valor-separado text-right!">Em aberto</th>{!exibirDominio ? <th className="tabela-valores-agrupados text-right!">Valores</th> : null}</> : exibirValor ? <th className="text-right!">Valor</th> : null}
         <th className="text-right!">Ações</th>
       </tr></thead>
       <tbody>{itens.map(item => <tr key={item.chave} className={selecao?.selecionados.includes(item.chave) ? "bg-oliva/5" : undefined}>
@@ -133,7 +134,7 @@ function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, context
           <div className="flex items-start gap-3">
           {selecao ? <input type="checkbox" checked={selecao.selecionados.includes(item.chave)} disabled={!selecao.permitidas.includes(item.chave) || selecao.ocupado} onChange={() => selecao.alternar(item.chave)} aria-label={`Selecionar ${item.titulo}`} className="mt-1 h-4 w-4 shrink-0 accent-oliva" /> : null}
           <div className="min-w-0">
-          <LinkRegistro {...propsLinkRegistro} href={item.hrefDetalhe} className="font-semibold text-oliva-escura hover:underline">{item.titulo}</LinkRegistro>
+          {item.ocultarDetalhe ? <span className="font-semibold">{item.titulo}</span> : <LinkRegistro {...propsLinkRegistro} href={item.hrefDetalhe} className="font-semibold text-oliva-escura hover:underline">{item.titulo}</LinkRegistro>}
           <p className="my-1 text-[11px] text-tinta-suave">{item.descricao}</p>
           <OrigensUnificadas origens={item.origens} />
           {item.papeis.length ? <p className="mt-1 text-[10px] text-tinta-suave">{item.papeis.join(" · ")}</p> : null}
@@ -141,25 +142,30 @@ function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, context
         </td>
         {exibirDominio ? <td>{ROTULOS_DOMINIO[item.dominio]}</td> : null}
         <td className="max-w-[250px] whitespace-normal!">
-          <EstadoUnificado item={item} />
-          <details className="mt-2 text-xs text-tinta-suave">
+          {item.dominio === "MOVIMENTO" && item.estado === "ATIVO" && item.contabiliza && !item.cancelado && (item.natureza === "ENTRADA" || item.natureza === "SAIDA")
+            ? <span className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${item.natureza === "ENTRADA" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{item.natureza === "ENTRADA" ? "↙ Entrada" : "↗ Saída"}</span>
+            : <EstadoUnificado item={item} />}
+          {(item.aviso || item.estado !== "ATIVO") && <details className="mt-2 text-xs text-tinta-suave">
             <summary className="cursor-pointer text-[11px] font-medium text-oliva-escura">Entenda a situação</summary>
             {item.aviso ? <p className="mt-2 text-[11px]">{item.aviso}</p> : null}
             <p className="mt-2 leading-relaxed">{item.impacto}</p>
-          </details>
+          </details>}
         </td>
-        <td className="text-xs text-tinta-suave">{item.data}{item.competencia ? <p className="mt-1 font-mono text-[10px]">{item.competencia}</p> : null}</td>
+        <td className="data-registro text-xs text-tinta-suave"><span className="rotulo-data">{financeiro ? "Vencimento" : "Data"} </span>{item.data}{item.competencia ? <p className="mt-1 font-mono text-[10px]">{item.competencia}</p> : null}</td>
         {financeiro ? <>
           {[item.valor, item.pago, item.aberto].map((valor, indice) => <td key={indice} className="tabela-valor-separado text-right!"><Sigilo><Dinheiro centavos={valor} /></Sigilo></td>)}
           {!exibirDominio ? <td className="tabela-valores-agrupados"><dl className="tabela-valores-financeiros">{[{ rotulo: "Devido", valor: item.valor }, { rotulo: item.dominio === "RECEBER" ? "Recebido" : "Pago", valor: item.pago }, { rotulo: "Aberto", valor: item.aberto }].map(({ rotulo, valor }) => <div key={rotulo}><dt>{rotulo}</dt><dd><Sigilo><Dinheiro centavos={valor} /></Sigilo></dd></div>)}</dl></td> : null}
-        </> : exibirValor ? <td className="text-right!"><span className="block text-[10px] text-tinta-suave">{item.natureza}</span><Sigilo><Dinheiro centavos={item.valor} /></Sigilo></td> : null}
+        </> : exibirValor ? <td className="text-right!">{(item.dominio !== "MOVIMENTO" || !item.contabiliza) && <span className="block text-[10px] text-tinta-suave">{item.natureza}</span>}<Sigilo><Dinheiro centavos={item.valor} /></Sigilo></td> : null}
         <td className="text-right!"><div className="flex flex-col items-end gap-2">
           {item.hrefBaixaRecebimento && <LinkRegistro {...propsLinkRegistro} href={item.hrefBaixaRecebimento} className={btnPrimario}>Dar baixa</LinkRegistro>}
           {item.rateio && item.dominio === "PAGAR" ? <RateioDespesaBotao {...item.rateio} compacto /> : null}
           {item.revisaoRecebimento && item.dominio === "RECEBER" ? <RevisaoRecebimentoBotao chave={item.chave} conferido={registroConferido(item)} /> : null}
-          <LinkRegistro {...propsLinkRegistro} href={item.hrefDetalhe} className="text-xs font-semibold text-oliva-escura hover:underline">Ver detalhes</LinkRegistro>
-          {item.exclusao ? selecao?.excluiveis.includes(item.chave) ? <button type="button" disabled={selecao.ocupado} onClick={() => selecao.excluir(item.chave)} className="inline-flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold text-erro underline-offset-4 hover:bg-erro/5 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" title="Conferir e excluir nesta tela">{item.exclusao.rotulo}</button> : <LinkRegistro {...propsLinkRegistro} href={item.exclusao.href} className="inline-flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold text-erro underline-offset-4 hover:bg-erro/5 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" title="Revisar o impacto e confirmar a exclusão com histórico">{item.exclusao.rotulo}</LinkRegistro> : null}
-          {item.hrefCadastro ? <Link prefetch={false} href={item.hrefCadastro} className="text-[11px] text-tinta-suave hover:underline">Abrir cadastro / lançamento</Link> : null}
+          {item.ocultarDetalhe ? null : <LinkRegistro {...propsLinkRegistro} href={item.hrefDetalhe} className="text-xs font-semibold text-oliva-escura hover:underline">Ver detalhes</LinkRegistro>}
+          {item.exclusao && <details className="text-xs">
+            <summary className="cursor-pointer py-1 font-medium text-tinta-suave hover:underline">Mais ações</summary>
+            {selecao?.excluiveis.includes(item.chave) ? <button type="button" disabled={selecao.ocupado} onClick={() => selecao.excluir(item.chave)} className="inline-flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold text-erro underline-offset-4 hover:bg-erro/5 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" title="Conferir e excluir nesta tela">{item.exclusao.rotulo}</button> : <LinkRegistro {...propsLinkRegistro} href={item.exclusao.href} className="inline-flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold text-erro underline-offset-4 hover:bg-erro/5 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" title="Revisar o impacto e confirmar a exclusão com histórico">{item.exclusao.rotulo}</LinkRegistro>}
+          </details>}
+          {item.hrefCadastro ? <Link prefetch={false} href={item.hrefCadastro} className="text-[11px] text-tinta-suave hover:underline">{financeiro || exibirValor ? "Abrir lançamento" : "Abrir cadastro"}</Link> : null}
         </div></td>
       </tr>)}
       {!itens.length ? <tr><td colSpan={4 + Number(exibirDominio) + (financeiro ? 3 : Number(exibirValor))} className="py-12! text-center! text-tinta-suave">Nenhum registro nestes filtros.</td></tr> : null}

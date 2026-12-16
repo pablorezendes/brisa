@@ -18,6 +18,7 @@ export async function salvarCadastroFornecedor(entrada: SalvarFornecedorEntrada)
   try {
     const fornecedor = await salvarFornecedor(prisma, entrada, { id: acesso.usuarioId });
     revalidatePath("/cadastros/fornecedores");
+    revalidatePath("/cadastros/pessoas", "layout");
     return { ok: true, fornecedor };
   } catch (e) { return falha(e); }
 }
@@ -26,6 +27,7 @@ export async function usarPessoaComoFornecedor(id: string): Promise<{ ok: true; 
   try {
     const fornecedor = await vincularPessoaFornecedor(prisma, id, { id: acesso.usuarioId });
     revalidatePath("/cadastros/fornecedores");
+    revalidatePath("/cadastros/pessoas", "layout");
     return { ok: true, fornecedor };
   } catch (e) { return falha(e); }
 }
@@ -34,6 +36,7 @@ export async function mudarSituacaoFornecedor(entrada: { id: string; ativo: bool
   try {
     const fornecedor = await alterarSituacaoFornecedor(prisma, entrada, { id: acesso.usuarioId });
     revalidatePath("/cadastros/fornecedores");
+    revalidatePath("/cadastros/pessoas", "layout");
     return { ok: true, fornecedor };
   } catch (e) { return falha(e); }
 }

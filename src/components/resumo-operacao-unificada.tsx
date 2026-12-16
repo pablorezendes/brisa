@@ -5,6 +5,7 @@ import { Dinheiro, Kpi } from "@/components/ui";
 /** Projeção numérica explícita; não recebe registros, DAL nem o resumo completo da consulta. */
 type ResumoOperacaoUnificadaProps = {
   financeiro: boolean;
+  aReceber?: boolean;
   movimento: boolean;
   fonteFinanceiraUnica: boolean;
   devido: number;
@@ -18,14 +19,14 @@ type ResumoOperacaoUnificadaProps = {
   quarentena: number;
 };
 
-export function ResumoOperacaoUnificada({ financeiro, movimento, fonteFinanceiraUnica, devido, pago, aberto, entradas, saidas, ativos, vinculados, pendentes, quarentena }: ResumoOperacaoUnificadaProps) {
-  if (fonteFinanceiraUnica) return <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    <Kpi rotulo={financeiro ? "Total devido" : movimento ? "Entradas" : "Baixas disponíveis"} valor={financeiro || movimento ? <Dinheiro centavos={financeiro ? devido : entradas} /> : ativos} ajuda="Considera os lançamentos válidos do Widesys no período e na busca selecionados." />
+export function ResumoOperacaoUnificada({ financeiro, aReceber, movimento, fonteFinanceiraUnica, devido, pago, aberto, entradas, saidas, ativos, vinculados, pendentes, quarentena }: ResumoOperacaoUnificadaProps) {
+  if (fonteFinanceiraUnica) return <div className={`mb-4 grid gap-3 ${quarentena ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
+    <Kpi rotulo={financeiro ? "Total devido" : movimento ? "Entradas" : "Baixas disponíveis"} valor={financeiro || movimento ? <Dinheiro centavos={financeiro ? devido : entradas} /> : ativos} ajuda="Considera os lançamentos válidos nos filtros atuais." />
     {financeiro || movimento ? <>
-      <Kpi rotulo={financeiro ? "Pago / recebido" : "Saídas"} valor={<Dinheiro centavos={financeiro ? pago : saidas} />} ajuda="Valores registrados na captura mais recente do Widesys." />
-      <Kpi rotulo={financeiro ? "Saldo em aberto" : "Saldo de movimentos"} valor={<Dinheiro centavos={financeiro ? aberto : entradas - saidas} />} ajuda={financeiro ? "Saldo em aberto dos títulos válidos do Widesys." : "Entradas menos saídas dos movimentos válidos do Widesys."} />
+      <Kpi rotulo={financeiro ? aReceber ? "Recebido" : "Pago" : "Saídas"} valor={<Dinheiro centavos={financeiro ? pago : saidas} />} ajuda="Valores registrados nos lançamentos válidos desta seleção." />
+      <Kpi rotulo={financeiro ? "Saldo em aberto" : "Saldo de movimentos"} valor={<Dinheiro centavos={financeiro ? aberto : entradas - saidas} />} ajuda={financeiro ? "Saldo em aberto dos títulos válidos desta seleção." : "Entradas menos saídas dos movimentos válidos desta seleção."} />
     </> : null}
-    <Kpi rotulo="Inconsistências na captura" valor={quarentena} nivel={quarentena ? "atencao" : "otimo"} ajuda="Registros com inconsistências ficam fora dos totais até a correção na origem." />
+    {quarentena > 0 && <Kpi rotulo="Inconsistências na captura" valor={quarentena} nivel={quarentena ? "atencao" : "otimo"} ajuda="Registros com inconsistências ficam fora dos totais até a correção na origem." />}
   </div>;
   return <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
     <Kpi rotulo="Registros disponíveis" valor={ativos} />

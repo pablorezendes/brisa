@@ -1,5 +1,6 @@
 import { acessoAtual, exigirPaginaAcesso } from "@/lib/acesso/servidor";
-import { podeAbrirRota } from "@/lib/acesso/politica";
+import { navegacaoAcesso } from "@/lib/acesso/politica";
+import { destinoDisponivel } from "@/lib/interface/atalhos-operacao";
 import { hrefFinanceiroPeriodo } from "@/lib/consultas/rota-financeira";
 import { parsePeriodo } from "@/lib/dominio/periodo";
 import { Card, PageHeader, SeletorPeriodo } from "@/components/ui";
@@ -7,29 +8,33 @@ import Link from "next/link";
 
 export const metadata = { title: "Relatórios — Brisa" };
 
-export default async function RelatoriosPage({ searchParams }: { searchParams: Promise<{ ano?: string; de?: string; ate?: string }> }) {
+export default async function RelatoriosPage({ searchParams }: { searchParams: Promise<{ mes?: string; ano?: string; de?: string; ate?: string; indisponivel?: string }> }) {
   await exigirPaginaAcesso("/relatorios");
   const sp = await searchParams;
   const acesso = await acessoAtual();
+  const navegacao = navegacaoAcesso(acesso);
   const periodo = parsePeriodo(sp.de, sp.ate);
   const secoes = [
-    { href: "/executivo", titulo: "Resultado financeiro", descricao: "Acompanhe os recebimentos, despesas e o saldo de caixa do Widesys." },
-    { href: "/recebimentos", titulo: "Inadimplência", descricao: "Consulte os títulos vencidos com saldo em aberto.", filtros: { vencidos: "1" } },
-  ].filter(s => podeAbrirRota(acesso, s.href));
+    { href: "/executivo", titulo: "Resultado financeiro", descricao: "Recebimentos, despesas e saldo de caixa.", destino: "Abrir painel executivo" },
+    { href: "/recebimentos", titulo: "Inadimplência", descricao: "Cobranças vencidas com saldo em aberto.", destino: "Ver vencidas em Contas a receber", filtros: { vencidos: "1" } },
+  ].filter(s => destinoDisponivel(navegacao, acesso.perfil, s.href));
 
   return (
     <div>
       <PageHeader
         titulo="Relatórios"
-        descricao="Visões gerenciais dos dados importados do Widesys."
-        acoes={<SeletorPeriodo base="/relatorios" periodo={periodo} />}
+        descricao="Escolha um relatório ou defina o período antes de abrir."
+        acoes={secoes.length > 0 && <SeletorPeriodo base="/relatorios" periodo={periodo} />}
       />
+      {secoes.length === 0 ? <Card className="p-5 text-sm">Seu perfil ainda não tem relatórios disponíveis. Solicite acesso ao administrador.</Card>
+        : sp.indisponivel === "1" && <p role="status" className="mb-4 text-sm">Seu perfil não tem acesso ao relatório solicitado. Veja as opções disponíveis abaixo.</p>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {secoes.map(s => (
-          <Link key={s.href} href={hrefFinanceiroPeriodo(s.href, sp, s.filtros)} className="group">
+          <Link key={s.href} href={hrefFinanceiroPeriodo(s.href, sp, s.filtros)} prefetch={false} className="group">
             <Card className="h-full px-5 py-4 transition-colors group-hover:border-contorno-forte">
               <h2 className="text-base font-semibold group-hover:underline">{s.titulo}</h2>
               <p className="mt-1.5 text-sm text-tinta-suave">{s.descricao}</p>
+              <p className="mt-4 text-sm font-semibold text-oliva-escura">{s.destino} →</p>
             </Card>
           </Link>
         ))}

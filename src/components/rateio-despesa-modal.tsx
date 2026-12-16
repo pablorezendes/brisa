@@ -6,11 +6,12 @@ import { Dinheiro, Sigilo, btnPrimario, btnSecundario, inputBase } from "@/compo
 import { carregarRateioDespesa, salvarRateioDespesa } from "@/app/(app)/financeiro/contas-a-pagar/rateio-actions";
 import type { DespesaEditor, SalvarDespesaEntrada } from "@/lib/despesas/tipos";
 import { LIMITE_RATEIOS } from "@/lib/despesas/tipos";
+import { hojeISO } from "@/lib/dominio/periodo";
 import { conferirValoresRateio, linhasEditaveis, linhaVazia, modoCustoInicial, rateiosDoFormulario, valorEditavel, type ModoCustoDespesa, type RateioEditavel } from "./rateio-formulario";
 import { EditorCategoriaDespesa } from "./editor-categoria-despesa";
 import { SeletorFornecedorDespesa } from "./seletor-fornecedor-despesa";
 
-type Selecao = { id?: string; origemChave?: string };
+type Selecao = { id?: string; origemChave?: string; pagar?: boolean };
 const campo = `${inputBase} mt-1.5 w-full min-w-0`;
 const rotulo = "block min-w-0 text-xs font-semibold text-tinta";
 
@@ -26,7 +27,8 @@ export function RateioDespesaModal({ selecao, aoFechar }: { selecao: Selecao; ao
   const [ocupado, setOcupado] = useState(false);
   const [alterado, setAlterado] = useState(false);
   const [confirmarFechar, setConfirmarFechar] = useState(false);
-  const idInicial = useRef(selecao);
+  const [pagamentoDireto, setPagamentoDireto] = useState(Boolean(selecao.pagar && selecao.id && !selecao.origemChave));
+  const idInicial = useRef({ id: selecao.id, origemChave: selecao.origemChave });
   const carregar = useCallback(async () => {
     setCarregando(true); setErro("");
     try {
@@ -48,16 +50,19 @@ export function RateioDespesaModal({ selecao, aoFechar }: { selecao: Selecao; ao
     return () => { vivo.current = false; elemento?.close(); document.body.style.overflow = overflow; if (foco?.isConnected) foco.focus({ preventScroll: true }); };
   }, [carregar]);
   function fechar() { if (!ocupado) { if (alterado) setConfirmarFechar(true); else aoFechar(); } }
-  return <dialog ref={dialogo} className="janela-financeira text-left" style={{ width: "min(1120px, calc(100vw - 24px))" }} aria-labelledby={tituloId} onCancel={event => { event.preventDefault(); fechar(); }}>
+  return <dialog ref={dialogo} className="janela-financeira text-left" style={{ width: pagamentoDireto ? "min(720px, calc(100vw - 24px))" : "min(1120px, calc(100vw - 24px))" }} aria-labelledby={tituloId} onCancel={event => { event.preventDefault(); fechar(); }}>
     <header className="janela-financeira-cabecalho flex-wrap">
-      <div className="min-w-0 flex-[1_1_24rem]"><p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-oliva">Contas a pagar</p><h2 id={tituloId} ref={titulo} tabIndex={-1} className="text-lg font-bold outline-none">Organizar despesa</h2><p className="mt-1 text-xs text-tinta-suave">Classifique a despesa e indique quem assume o custo.</p></div>
+      <div className="min-w-0 flex-[1_1_18rem]"><p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-oliva">Contas a pagar</p><h2 id={tituloId} ref={titulo} tabIndex={-1} className="text-lg font-bold outline-none">{pagamentoDireto ? "Registrar pagamento" : "Organizar despesa"}</h2>
+        {!pagamentoDireto && <p className="mt-1 text-xs text-tinta-suave">Classifique a despesa e indique quem assume o custo.</p>}
+      </div>
       <div className="flex shrink-0 flex-wrap gap-2"><BotaoSigilo /><button type="button" disabled={ocupado} onClick={fechar} className={btnSecundario} aria-label="Fechar despesa">Fechar ×</button></div>
     </header>
     <div className="janela-financeira-conteudo">
       {confirmarFechar && <div role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm"><p className="font-semibold">Há alterações ainda não salvas.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={btnPrimario} onClick={() => setConfirmarFechar(false)}>Continuar editando</button><button type="button" className={btnSecundario} onClick={aoFechar}>Sair sem salvar</button></div></div>}
       {carregando && <p role="status" className="py-10 text-sm font-semibold">Carregando somente esta despesa…</p>}
       {erro && <div role="alert" className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p>{erro}</p><button type="button" onClick={() => void carregar()} className={btnSecundario}>Tentar novamente</button></div>}
-      {editor && !carregando && <FormularioRateioDespesa inicial={editor} aoOcupar={setOcupado} aoAlterar={setAlterado} aoFechar={fechar} />}
+      {editor && !carregando && <FormularioRateioDespesa inicial={editor} aoOcupar={setOcupado} aoAlterar={setAlterado} aoFechar={fechar}
+        pagamentoDireto={pagamentoDireto} aoEditar={() => setPagamentoDireto(false)} />}
     </div>
   </dialog>;
 }
@@ -70,7 +75,10 @@ export function ResumoRateio({ total, linhas }: { total: string; linhas: Pick<Ra
   </div>;
 }
 
-export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informarAlteracao, aoFechar }: { inicial: DespesaEditor; aoOcupar: (valor: boolean) => void; aoAlterar: (valor: boolean) => void; aoFechar: () => void }) {
+export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informarAlteracao, aoFechar, pagamentoDireto = false, aoEditar }: {
+  inicial: DespesaEditor; aoOcupar: (valor: boolean) => void; aoAlterar: (valor: boolean) => void; aoFechar: () => void;
+  pagamentoDireto?: boolean; aoEditar?: () => void;
+}) {
   const visiveis = useValoresVisiveis();
   const [editor, setEditor] = useState(inicial);
   const [documento, setDocumento] = useState({ ...inicial.documento, descricao: inicial.documento.descricao ?? (inicial.documento.rateios.length === 1 ? inicial.documento.rateios[0].descricao : ""), totalTexto: valorEditavel(inicial.documento.total) });
@@ -87,7 +95,8 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState("");
   const [corrigirSigiloHonorarios, setCorrigirSigiloHonorarios] = useState(false);
-  const [dataPagamento, setDataPagamento] = useState("");
+  const [registrarPagamento, setRegistrarPagamento] = useState(false);
+  const [dataPagamento, setDataPagamento] = useState(hojeISO);
   const [viaPagamento, setViaPagamento] = useState("PIX");
   const [contaPagamento, setContaPagamento] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -95,6 +104,8 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
   const aviso = useRef<HTMLParagraphElement>(null);
   const resumo = conferirValoresRateio(documento.totalTexto, linhas);
   const categoria = editor.categorias.find(item => item.codigo === documento.categoriaCodigo);
+  const podePagar = !!documento.criadoManualBrisa && !documento.origemChave && editor.permitePagamento && editor.pagamento.origem === "NENHUM";
+  const pagando = podePagar && (pagamentoDireto || registrarPagamento);
   const permiteClassificacaoAnterior = Boolean(editor.documento.id || editor.documento.origemChave) && !editor.documento.categoriaCodigo;
   const conferenciaCompleta = resumo.total !== null && resumo.total > 0 && (modoCusto === "ADMINISTRADORA" || (modoCusto === "UM_EMPREENDIMENTO" ? Boolean(destinoUnico.empreendimentoId && documento.descricao.trim()) : resumo.completo));
   const unidadesDestino = editor.empreendimentos.find(item => item.id === destinoUnico.empreendimentoId)?.unidades ?? [];
@@ -109,10 +120,13 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
     if (envio.current || salvando || anexando || catalogoOcupado || reabrirNecessario) return;
     const statusRateio = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "CONFERIDO" ? "CONFERIDO" : "RASCUNHO";
     setErro(""); setSucesso("");
+    if (!visiveis) { setErro("Use Ver valores para conferir o total antes de salvar."); return; }
+    if (pagamentoDireto && (!pagando || editor.documento.statusRateio !== "CONFERIDO")) { setErro("Revise a despesa antes de registrar o pagamento."); return; }
+    if (pagando && (!dataPagamento || statusRateio !== "CONFERIDO")) { setErro("Informe a data e confirme o pagamento."); return; }
     if (resumo.total === null || resumo.total <= 0) { setErro("Informe um total válido, maior que zero, com no máximo dois centavos decimais."); return; }
     if (statusRateio === "CONFERIDO" && !conferenciaCompleta) { setErro(modoCusto === "VARIOS" ? "A soma do rateio precisa fechar exatamente com o total da despesa." : "Informe quem assume o custo e a descrição da despesa."); return; }
     let rateios: SalvarDespesaEntrada["rateios"];
-    try { rateios = rateiosDoFormulario({ modo: modoCusto, total: documento.totalTexto, descricao: documento.descricao, categoria: categoria?.rotulo ?? null, unico: destinoUnico, linhas }); }
+    try { rateios = pagamentoDireto ? editor.documento.rateios : rateiosDoFormulario({ modo: modoCusto, total: documento.totalTexto, descricao: documento.descricao, categoria: categoria?.rotulo ?? null, unico: destinoUnico, linhas }); }
     catch (falha) { setErro(falha instanceof Error ? falha.message : "Confira a distribuição dos custos."); return; }
     const entrada: SalvarDespesaEntrada = {
       requestId, id: documento.id, origemChave: documento.origemChave, origemHash: documento.origemHash, versao: documento.versao,
@@ -122,7 +136,7 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
       categoriaCodigo: documento.categoriaCodigo || null, descricao: documento.descricao || null, tipoDocumento: documento.tipoDocumento,
       destinoCusto: modoCusto === "ADMINISTRADORA" ? "ADMINISTRADORA" : "EMPREENDIMENTOS",
       total: resumo.total, statusRateio, rateios,
-      pagamento: dataPagamento && documento.criadoManualBrisa
+      pagamento: pagando
         ? { modo: "REGISTRAR", data: dataPagamento, centroCusto: "BRISA", categoria: "", via: viaPagamento, contaBancariaId: contaPagamento || null }
         : { modo: "MANTER" },
       corrigirSigiloHonorarios,
@@ -135,7 +149,7 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
       if (atualizado?.ok) {
         setEditor(atualizado.editor); setDocumento({ ...atualizado.editor.documento, descricao: atualizado.editor.documento.descricao ?? (atualizado.editor.documento.rateios.length === 1 ? atualizado.editor.documento.rateios[0].descricao : ""), totalTexto: valorEditavel(atualizado.editor.documento.total) });
         setLinhas(linhasEditaveis(atualizado.editor));
-        setDataPagamento("");
+        setRegistrarPagamento(false);
         setModoCusto(modoCustoInicial(atualizado.editor.documento));
         setDestinoUnico({ empreendimentoId: atualizado.editor.documento.rateios[0]?.empreendimentoId ?? "", unidadeId: atualizado.editor.documento.rateios[0]?.unidadeId ?? "", categoria: atualizado.editor.documento.rateios[0]?.categoria ?? null });
       } else {
@@ -144,7 +158,7 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
         setErro("A despesa foi salva, mas não foi possível recarregar os detalhes. Feche e abra novamente antes de editar.");
       }
       setConfirmaFonte(false); setCorrigirSigiloHonorarios(false); setRequestId(crypto.randomUUID()); aoAlterar(false);
-      setSucesso(statusRateio === "CONFERIDO" ? "Dados da despesa salvos." : "Rascunho salvo.");
+      setSucesso(pagando ? "Pagamento registrado. A saída já consta no caixa." : statusRateio === "CONFERIDO" ? "Dados da despesa salvos." : "Rascunho salvo.");
     } catch { setErro("Não foi possível confirmar o resultado. Você pode tentar salvar novamente sem duplicar a operação; não altere os dados antes de confirmar."); }
     finally { envio.current = false; setSalvando(false); aoOcupar(false); }
   }
@@ -154,6 +168,14 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
       {sucesso && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{sucesso}</p>}
       {editor.documento.fonteAlterada && <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><input type="checkbox" checked={confirmaFonte} onChange={event => setConfirmaFonte(event.target.checked)} className="mt-1 shrink-0" /><span>A origem foi atualizada depois do último rateio. Conferi novamente os dados e autorizo salvar o rateio sobre os valores atuais.</span></label>}
       <fieldset disabled={salvando || anexando || catalogoOcupado || reabrirNecessario} className="min-w-0 space-y-5 disabled:opacity-60">
+        {pagamentoDireto ? <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-contorno bg-fundo p-4">
+          <div className="min-w-0 flex-1">
+            <h3 className="break-words text-sm font-bold">{documento.fornecedorNome}</h3>
+            <p className="mt-1 break-words text-sm">{documento.descricao}</p>
+            {documento.vencimento && <p className="mt-1 text-xs text-tinta-suave">Vencimento em {documento.vencimento.split("-").reverse().join("/")}</p>}
+          </div>
+          <strong className="text-xl"><Sigilo><Dinheiro centavos={documento.total} /></Sigilo></strong>
+        </section> : <>
         <section className="rounded-xl border border-contorno p-4">
           <h3 className="text-sm font-bold">1. O que será pago?</h3>
           <p className="mt-1 text-xs leading-relaxed text-tinta-suave">{documento.criadoManualBrisa ? "Atualize os dados da despesa ou distribua o custo por empreendimento." : "Este título veio do Widesys. Você pode completar os dados locais da despesa."}</p>
@@ -214,12 +236,27 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
           <button type="button" disabled={linhas.length >= LIMITE_RATEIOS} onClick={() => { setLinhas(atuais => [...atuais, linhaVazia()]); aoAlterar(true); }} className={btnSecundario}>+ Adicionar empreendimento ou serviço</button>
           </>}
         </section>
+        </>}
         <section className="rounded-xl border border-contorno p-4">
+          {pagamentoDireto ? <>
+            {pagando ? <>
+              <h3 className="text-sm font-bold">Como foi o pagamento?</h3>
+              <p className="mt-1 text-xs leading-relaxed text-tinta-suave">Confirme apenas se já pagou. O Brisa registra uma saída no caixa e não faz transferências bancárias.</p>
+              {!visiveis && <p className="mt-2 text-xs font-semibold">Clique em Ver valores para conferir o total e liberar a confirmação.</p>}
+              {editor.documento.statusRateio !== "CONFERIDO" && <p className="mt-2 text-xs font-semibold">Esta despesa está em rascunho. Edite e salve os dados antes de pagar.</p>}
+            </> : <p className="text-sm">{editor.pagamento.origem === "CAIXA" ? "Esta conta já tem pagamento vinculado." : "O pagamento desta conta não está disponível."}</p>}
+          </> : <>
           <h3 className="text-sm font-bold">3. Já foi pago?</h3>
           <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><p className="font-semibold">{documento.criadoManualBrisa ? "Situação do pagamento" : "Situação do pagamento no Widesys"}</p><p className="mt-2 flex flex-wrap gap-2 text-xs text-tinta-suave"><span>{documento.criadoManualBrisa && editor.pagamento.situacao === "EM_ABERTO" ? "Em aberto" : documento.criadoManualBrisa && editor.pagamento.situacao === "PAGO" ? "Pago" : editor.pagamento.situacao}</span><span>{editor.pagamento.data || "Sem data informada"}</span><Sigilo><Dinheiro centavos={editor.pagamento.valor} /></Sigilo></p></div>
-          {documento.criadoManualBrisa && editor.permitePagamento && editor.pagamento.origem === "NENHUM" && (
+          {podePagar && <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" className="accent-oliva" checked={registrarPagamento}
+              onChange={e => { setRegistrarPagamento(e.target.checked); aoAlterar(true); setSucesso(""); }} />
+            Registrar pagamento e saída no caixa
+          </label>}
+          </>}
+          {pagando && (!pagamentoDireto || editor.documento.statusRateio === "CONFERIDO") && (
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <label className={rotulo}>Data do pagamento<input type="date" value={dataPagamento} onChange={evento => { setDataPagamento(evento.target.value); aoAlterar(true); }} className={campo} /></label>
+              <label className={rotulo}>Data do pagamento<input type="date" required value={dataPagamento} onChange={evento => { setDataPagamento(evento.target.value); aoAlterar(true); }} className={campo} /></label>
               <label className={rotulo}>Forma de pagamento
                 <select value={viaPagamento} onChange={evento => { setViaPagamento(evento.target.value); aoAlterar(true); }} className={campo}>
                   <option value="PIX">Pix</option><option value="BOLETO">Boleto</option><option value="DINHEIRO">Dinheiro</option>
@@ -235,8 +272,16 @@ export function FormularioRateioDespesa({ inicial, aoOcupar, aoAlterar: informar
             </div>
           )}
         </section>
-        {modoCusto === "VARIOS" && <p className="text-xs leading-relaxed text-tinta-suave">O rateio separa custos por empreendimento. O documento e o pagamento continuam únicos.</p>}
-        <div className="border-t border-contorno pt-4"><p className="mb-3 text-xs leading-relaxed text-tinta-suave">Salve a categoria e a distribuição de custo da despesa.</p><div className="flex flex-wrap items-center gap-3"><button type="submit" value="CONFERIDO" className={btnPrimario} disabled={!visiveis || !conferenciaCompleta || editor.documento.fonteAlterada && !confirmaFonte}>{salvando ? "Salvando…" : "Salvar dados da despesa"}</button><button type="submit" value="RASCUNHO" className={btnSecundario} disabled={!visiveis || editor.documento.fonteAlterada && !confirmaFonte}>Salvar rascunho</button><button type="button" className={btnSecundario} onClick={aoFechar}>Fechar</button></div></div>
+        {!pagamentoDireto && modoCusto === "VARIOS" && <p className="text-xs leading-relaxed text-tinta-suave">O rateio separa custos por empreendimento. O documento e o pagamento continuam únicos.</p>}
+        <div className="flex flex-wrap items-center gap-3 border-t border-contorno pt-4">
+          {(!pagamentoDireto || (pagando && editor.documento.statusRateio === "CONFERIDO")) &&
+            <button type="submit" value="CONFERIDO" className={btnPrimario} disabled={!visiveis || !conferenciaCompleta || editor.documento.fonteAlterada && !confirmaFonte}>
+              {salvando ? "Salvando…" : pagando ? "Confirmar pagamento" : "Salvar dados da despesa"}
+            </button>}
+          {!pagamentoDireto && !pagando && <button type="submit" value="RASCUNHO" className={btnSecundario} disabled={!visiveis || editor.documento.fonteAlterada && !confirmaFonte}>Salvar rascunho</button>}
+          {pagamentoDireto && aoEditar && <button type="button" className={btnSecundario} onClick={aoEditar}>Editar dados da despesa</button>}
+          <button type="button" className={btnSecundario} onClick={aoFechar}>Fechar</button>
+        </div>
       </fieldset>
     </form>
     {!documento.criadoManualBrisa && <AnexosDespesa despesaId={documento.id} iniciais={editor.anexos} bloqueado={salvando || reabrirNecessario} aoOcupar={valor => { setAnexando(valor); aoOcupar(valor); }} />}

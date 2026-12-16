@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PoliticaAcesso } from "./politica";
 import { podeExibirAcao } from "@/components/acao-autorizada";
 const mocks = vi.hoisted(() => ({ acesso: vi.fn(), empreendimentos: vi.fn(), editarEmpreendimento: vi.fn(), unidades: vi.fn(), editarUnidade: vi.fn(), contarUnidades: vi.fn(), politica: null as PoliticaAcesso | null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("./servidor", () => ({ acessoAtual: mocks.acesso, exigirPaginaAcesso: vi.fn() }));
 vi.mock("../db", () => ({ prisma: {
   empreendimento: { findMany: mocks.empreendimentos, findFirst: mocks.editarEmpreendimento },
@@ -17,8 +18,9 @@ vi.mock("@/components/excluir-registro-link", () => ({
 vi.mock("../consultas/locacao", () => ({ TIPOS_UNIDADE: ["comercial", "residencial", "temporada"] }));
 vi.mock("@/app/(app)/cadastros/actions", () => ({
   atualizarEmpreendimento: vi.fn(), criarEmpreendimento: vi.fn(), definirStatusEmpreendimento: vi.fn(),
-  atualizarUnidade: vi.fn(), criarUnidade: vi.fn(), definirStatusUnidade: vi.fn(),
+  salvarUnidadeNaTela: vi.fn(), atualizarUnidade: vi.fn(), criarUnidade: vi.fn(), definirStatusUnidade: vi.fn(),
 }));
+import PaginaCadastros from "@/app/(app)/cadastros/page";
 import PaginaEmpreendimentos from "@/app/(app)/cadastros/empreendimentos/page";
 import PaginaUnidades from "@/app/(app)/cadastros/unidades/page";
 import { montarPolitica } from "./politica";
@@ -99,5 +101,33 @@ describe("cadastros em modo de consulta", () => {
     expect(html).toContain("Fechamentos já concluídos não serão alterados.");
     expect(html).not.toContain("mas não de empreendimento");
     expect(html).toContain("Salvar alterações");
+  });
+
+  it("o resumo oferece atalhos de cadastro só quando o destino permite a operação", async () => {
+    const consulta = renderToStaticMarkup(await PaginaCadastros());
+    expect(consulta).toContain("/cadastros/unidades");
+    expect(consulta).toContain("/cadastros/locatarios");
+    expect(consulta).not.toContain("/cadastros/pessoas");
+    expect(consulta).not.toContain("/cadastros/fornecedores");
+    expect(consulta).not.toContain("?novo=1");
+    conceder(["cadastros.editar", "cadastros.sensiveis", "contratos.editar"]);
+    const html = renderToStaticMarkup(await PaginaCadastros());
+    for (const area of ["unidades", "empreendimentos", "pessoas", "locatarios", "fornecedores"]) {
+      expect(html).toContain(`/cadastros/${area}?novo=1`);
+    }
+    expect(html).toContain("/contratos/novo");
+    expect(html).not.toContain("Lixeira");
+  });
+
+  it("abre os atalhos de criação apenas para quem pode editar", async () => {
+    const params = { searchParams: Promise.resolve({ novo: "1", empreendimento: "emp" }) };
+    expect(renderToStaticMarkup(await PaginaUnidades(params))).not.toContain("Cadastrar imóvel");
+    expect(renderToStaticMarkup(await PaginaEmpreendimentos(params))).not.toContain("Novo empreendimento");
+    conceder(["cadastros.editar"]);
+    const html = renderToStaticMarkup(await PaginaUnidades(params));
+    expect(html).toContain("Cadastrar imóvel");
+    expect(html).toMatch(/<option [^>]*value="emp"[^>]*selected/);
+    expect(renderToStaticMarkup(await PaginaEmpreendimentos(params))).toContain("<dialog");
+    expect(renderToStaticMarkup(await PaginaUnidades({ searchParams: Promise.resolve({}) }))).not.toContain("<dialog");
   });
 });

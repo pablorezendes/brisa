@@ -14,7 +14,7 @@ export type FonteUnificacao = {
   nomeNorm: string; documento?: string | null; pessoaChave?: string | null; imovelChave?: string | null;
   contratoChave?: string | null; tituloChave?: string | null; vinculoExplicito?: string | null;
   caixaChave?: string | null;
-  competencia?: string | null; data?: string | null; vencimento?: string | null;
+  competencia?: string | null; data?: string | null; vencimento?: string | null; vencido?: boolean;
   valor?: number | null; pago?: number | null; aberto?: number | null; natureza?: string | null;
   cancelado?: boolean; informativo?: boolean; papeis?: string[];
   /** Lançamento financeiro criado pelo formulário atual do Brisa. */
@@ -48,7 +48,7 @@ export type LinhaUnificada = FonteUnificacao & {
 };
 export type FiltrosUnificacao = {
   dominio?: string; estado?: string; q?: string; pagina?: number; porPagina?: number;
-  mes?: string; de?: string; ate?: string; vencidos?: boolean; papel?: string; origem?: string;
+  mes?: string; de?: string; ate?: string; vencidos?: boolean; situacao?: "aberto" | "quitado"; papel?: string; origem?: string;
 };
 export type ListaUnificada = {
   itens: LinhaUnificada[]; total: number; pagina: number; paginas: number; porPagina: number;

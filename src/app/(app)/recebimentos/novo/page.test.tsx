@@ -18,6 +18,15 @@ import PaginaNovaContaReceber from "./page";
 beforeEach(() => { vi.clearAllMocks(); });
 
 describe("nova conta a receber", () => {
+  it("mostra busca em carteiras maiores, começa em aberto e mantém os filtros no retorno", async () => {
+    mocks.contratos.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ valor: "WIDESYS:" + i, rotulo: "Contrato " + i })));
+    const html = renderToStaticMarkup(await PaginaNovaContaReceber({ searchParams: Promise.resolve({ voltar: "/recebimentos?mes=2026-12&pagina=2" }) }));
+    expect(html).toContain("Buscar contrato");
+    expect(html).toContain("Recebi parte");
+    expect(html).not.toContain('name="dataPagamento"');
+    expect(html).toContain('href="/recebimentos?mes=2026-12&amp;pagina=2"');
+  });
+
   it("permite selecionar o contrato importado sem exigir cadastro de contrato Brisa", async () => {
     mocks.contratos.mockResolvedValue([{ valor: "WIDESYS:contrato-importado", rotulo: "Contrato 42 · Sala 204 · Locatário" }]);
     const html = renderToStaticMarkup(await PaginaNovaContaReceber());

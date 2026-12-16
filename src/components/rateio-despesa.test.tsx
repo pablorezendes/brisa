@@ -19,6 +19,23 @@ function formulario(inicial = editor) { return renderToStaticMarkup(<FormularioR
 beforeEach(() => { vi.clearAllMocks(); mocks.visiveis = false; });
 
 describe("rateio manual na própria tela", () => {
+  it("abre o pagamento da conta manual separado da edição e protege despesas já pagas", () => {
+    mocks.visiveis = true;
+    const conta = { ...editor, documento: { ...editor.documento, id: "d1", criadoManualBrisa: true, statusRateio: "CONFERIDO" as const } };
+    const tela = (inicial: DespesaEditor) => renderToStaticMarkup(<FormularioRateioDespesa inicial={inicial} aoOcupar={vi.fn()} aoAlterar={vi.fn()} aoFechar={vi.fn()} pagamentoDireto aoEditar={vi.fn()} />);
+    const html = tela(conta);
+    expect(html).toContain("Confirmar pagamento");
+    expect(html).toContain("Editar dados da despesa");
+    expect(html).toContain("Data do pagamento");
+    expect(html).not.toContain("Salvar rascunho");
+    expect(html).not.toContain("Adicionar empreendimento");
+    expect(formulario(conta)).not.toContain("Data do pagamento");
+    expect(tela({ ...conta, pagamento: { ...editor.pagamento, origem: "CAIXA" } })).not.toContain("Confirmar pagamento");
+    expect(tela({ ...conta, permitePagamento: false })).not.toContain("Confirmar pagamento");
+    expect(tela({ ...conta, documento: { ...conta.documento, origemChave: "WIDESYS:PAGAR:t1" } })).not.toContain("Confirmar pagamento");
+    expect(mocks.salvar).not.toHaveBeenCalled();
+  });
+
   it("botões não navegam nem carregam documentos enquanto fechados", () => {
     expect(renderToStaticMarkup(<RateioDespesaBotao />)).toBe("");
     const html = renderToStaticMarkup(<RateioDespesaBotao origemChave="WIDESYS:PAGAR:t1" compacto />);

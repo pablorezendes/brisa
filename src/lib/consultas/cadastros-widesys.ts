@@ -52,7 +52,7 @@ function papeisDoFiltro(papel?: string): string[] | null {
   return canonico ? [canonico] : null;
 }
 
-export async function listarPessoasWidesys(entrada: {
+export async function listarPessoasCadastro(entrada: {
   q?: string;
   papel?: string;
   pagina?: number;
@@ -63,11 +63,17 @@ export async function listarPessoasWidesys(entrada: {
   const busca = entrada.q?.trim().slice(0, 100) ?? "";
   const buscaNorm = normalizar(busca);
   const buscaDocumento = busca.replace(/\D/g, "");
+  const documentoFormatado = buscaDocumento.length === 11
+    ? buscaDocumento.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")
+    : buscaDocumento.length === 14
+      ? buscaDocumento.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5")
+      : null;
   const papeis = papeisDoFiltro(entrada.papel);
+  const origem = { in: [ORIGEM_CADASTROS_WIDESYS, "BRISA"] };
   const ativos = await filtroGovernanca(prisma, "PESSOA");
   const where: Prisma.PessoaWhereInput = {
     ...ativos,
-    origem: ORIGEM_CADASTROS_WIDESYS,
+    origem,
     ...(busca
       ? {
           OR: [
@@ -76,6 +82,7 @@ export async function listarPessoasWidesys(entrada: {
             { cidade: { contains: busca } },
             { bairro: { contains: busca } },
             { uf: { contains: busca.toUpperCase() } },
+            ...(podeVerPii && documentoFormatado ? [{ cpfCnpj: documentoFormatado }] : []),
             ...(podeVerPii && buscaDocumento.length >= 3
               ? [{ cpfCnpj: { contains: buscaDocumento } }]
               : []),
@@ -91,23 +98,7 @@ export async function listarPessoasWidesys(entrada: {
     ...(papeis ? { papeis: { some: { papel: { in: papeis } } } } : {}),
   };
 
-  const [total, papeisAgrupados, ...totaisGrupos] = await Promise.all([
-    prisma.pessoa.count({ where }),
-    prisma.pessoaPapel.groupBy({
-      by: ["papel"],
-      where: { origem: ORIGEM_CADASTROS_WIDESYS, pessoa: ativos },
-      _count: { _all: true },
-    }),
-    ...Object.values(GRUPOS_PAPEIS_WIDESYS).map((grupo) =>
-      prisma.pessoa.count({
-        where: {
-          origem: ORIGEM_CADASTROS_WIDESYS,
-          papeis: { some: { papel: { in: [...grupo] } } },
-          ...ativos,
-        },
-      }),
-    ),
-  ]);
+  const total = await prisma.pessoa.count({ where });
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const pagina = Math.min(paginaSolicitada, totalPaginas);
   const registros = await prisma.pessoa.findMany({
@@ -117,6 +108,7 @@ export async function listarPessoasWidesys(entrada: {
     take: porPagina,
     select: {
       id: true,
+      origem: true,
       nome: true,
       nomeFantasia: true,
       tipoPessoa: true,
@@ -141,6 +133,7 @@ export async function listarPessoasWidesys(entrada: {
   return {
     itens: registros.map((pessoa) => ({
       id: pessoa.id,
+      origem: pessoa.origem,
       nome: pessoa.nome,
       nomeFantasia: pessoa.nomeFantasia,
       tipoPessoa: pessoa.tipoPessoa,
@@ -160,20 +153,14 @@ export async function listarPessoasWidesys(entrada: {
     pagina,
     porPagina,
     totalPaginas,
-    totaisPorPapel: Object.fromEntries(
-      papeisAgrupados.map((item) => [item.papel, item._count._all]),
-    ) as Record<string, number>,
-    totaisPorGrupo: Object.fromEntries(
-      Object.keys(GRUPOS_PAPEIS_WIDESYS).map((grupo, indice) => [grupo, totaisGrupos[indice]]),
-    ) as Record<GrupoPapelWidesys, number>,
   };
 }
 
-export async function obterPessoaWidesys(id: string) {
+export async function obterPessoaCadastro(id: string) {
   if (!await recursoEstaAtivo(prisma, "PESSOA", id)) return null;
   const podeVerPii = await podeVerPiiCadastrosAtual();
   const pessoa = await prisma.pessoa.findFirst({
-    where: { id, origem: ORIGEM_CADASTROS_WIDESYS },
+    where: { id, origem: { in: [ORIGEM_CADASTROS_WIDESYS, "BRISA"] } },
     select: {
       id: true,
       origem: true,

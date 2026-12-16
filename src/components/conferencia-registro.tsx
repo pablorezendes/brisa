@@ -34,7 +34,7 @@ function detalhesFinanceiros({ registro, baixas, rota, contextual, excluir, acao
   const avisos = registro.avisos.length ? <ul className="mt-3 space-y-1 text-xs text-amber-800">{registro.avisos.map(aviso => <li key={aviso}>{motivoUnificacao(aviso)}</li>)}</ul> : null;
   return <div className="min-w-0 space-y-4">
     {contextual ? <header className="flex flex-wrap items-start justify-between gap-3 border-b border-contorno pb-4">
-      <div className="min-w-0"><h2 className="break-words text-lg font-bold">{registro.titulo}</h2><p className="mt-1 break-words text-xs text-tinta-suave">{registro.descricao}</p></div>{excluir}
+      <div className="min-w-0"><h2 className="break-words text-lg font-bold">{registro.titulo}</h2><p className="mt-1 break-words text-xs text-tinta-suave">{registro.descricao}</p></div>
     </header> : <PageHeader titulo={registro.titulo} descricao={`${rotulo} · ${registro.descricao}`} acoes={<><Link prefetch={false} href={rota} className={btnSecundario}>Voltar à lista</Link>{excluir}</>} />}
     {priorizarBaixa && <>{avisos}{acao}</>}
     <Card className="p-5">
@@ -43,7 +43,10 @@ function detalhesFinanceiros({ registro, baixas, rota, contextual, excluir, acao
       {!priorizarBaixa && avisos}
       <CamposRegistroConferencia campos={Object.entries(registro.campos).filter(([chave]) => campoVisivel(registro, chave)).map(([chave, campo]) => ({ chave, campo: campoProjetado(campo) }))} />
     </Card>
-    {!priorizarBaixa && acao}
+    {!priorizarBaixa && acao && <details className="rounded-xl border border-contorno bg-carta p-4">
+      <summary className="cursor-pointer text-sm font-semibold text-oliva-escura">Dar baixa nesta conta</summary>
+      <div className="mt-3">{acao}</div>
+    </details>}
     {baixas.length ? <Card className="divide-y divide-contorno overflow-hidden">
       <h2 className="p-4 text-sm font-bold">{registro.dominio === "RECEBER" ? "Recebimentos registrados" : "Baixas registradas no Widesys"}</h2>
       {baixas.map(baixa => <details key={baixa.chave} className="p-4">
@@ -53,6 +56,7 @@ function detalhesFinanceiros({ registro, baixas, rota, contextual, excluir, acao
         <CamposRegistroConferencia campos={Object.entries(baixa.campos).filter(([chave]) => campoVisivel(baixa, chave)).map(([chave, campo]) => ({ chave, campo: campoProjetado(campo) }))} />
       </details>)}
     </Card> : null}
+    {contextual && !priorizarBaixa && excluir && <details><summary className="cursor-pointer text-xs text-tinta-suave">Mais ações</summary><div className="mt-2">{excluir}</div></details>}
   </div>;
 }
 

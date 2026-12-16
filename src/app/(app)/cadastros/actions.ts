@@ -232,31 +232,44 @@ async function validarDadosUnidade(
   };
 }
 
+export async function salvarUnidadeNaTela(formData: FormData): Promise<Aviso> {
+  await exigirPermissaoAcesso("cadastros.editar", { global: true });
+  return formData.has("id") ? atualizarUnidadeValidado(formData) : criarUnidadeValidado(formData);
+}
+
 export async function criarUnidade(formData: FormData): Promise<void> {
   await exigirPermissaoAcesso("cadastros.editar", { global: true });
-  await exigirSessao();
-  const validacao = await validarDadosUnidade(formData);
-  if ("erro" in validacao) voltar(ROTAS.unidades, { erro: validacao.erro });
-
-  try {
-    await prisma.unidade.create({ data: validacao });
-  } catch (erro) {
-    voltar(ROTAS.unidades, {
-      erro: erroDeUnicidade(erro)
-        ? "Essa identificação já existe no empreendimento selecionado."
-        : "Não foi possível cadastrar o imóvel.",
-    });
-  }
-
-  revalidarCadastros("/contratos", "/paineis/empreendimentos", "/executivo");
-  voltar(ROTAS.unidades, { ok: "Imóvel cadastrado." });
+  voltar(ROTAS.unidades, await criarUnidadeValidado(formData));
 }
 
 export async function atualizarUnidade(formData: FormData): Promise<void> {
   await exigirPermissaoAcesso("cadastros.editar", { global: true });
+  voltar(ROTAS.unidades, await atualizarUnidadeValidado(formData));
+}
+
+async function criarUnidadeValidado(formData: FormData): Promise<Aviso> {
+  await exigirSessao();
+  const validacao = await validarDadosUnidade(formData);
+  if ("erro" in validacao) return { erro: validacao.erro };
+
+  try {
+    await prisma.unidade.create({ data: validacao });
+  } catch (erro) {
+    return {
+      erro: erroDeUnicidade(erro)
+        ? "Essa identificação já existe no empreendimento selecionado."
+        : "Não foi possível cadastrar o imóvel.",
+    };
+  }
+
+  revalidarCadastros("/contratos", "/paineis/empreendimentos", "/executivo");
+  return { ok: "Imóvel cadastrado." };
+}
+
+async function atualizarUnidadeValidado(formData: FormData): Promise<Aviso> {
   await exigirSessao();
   const id = campo(formData, "id");
-  if (!id) voltar(ROTAS.unidades, { erro: "Imóvel não informado." });
+  if (!id) return { erro: "Imóvel não informado." };
 
   let resultado: { erro: string } | { mudouEmpreendimento: boolean };
   try {
@@ -286,26 +299,26 @@ export async function atualizarUnidade(formData: FormData): Promise<void> {
       return { mudouEmpreendimento };
     });
   } catch (erro) {
-    voltar(ROTAS.unidades, {
+    return {
       erro: erroDeUnicidade(erro)
         ? "Essa identificação já existe no empreendimento selecionado."
         : "Não foi possível atualizar o imóvel.",
       editar: id,
-    });
+    };
   }
 
-  if ("erro" in resultado) voltar(ROTAS.unidades, { erro: resultado.erro, editar: id });
+  if ("erro" in resultado) return { erro: resultado.erro, editar: id };
   if (resultado.mudouEmpreendimento) {
     // A carteira autorizada e todos os relatórios derivados passam a usar o destino.
     revalidatePath("/", "layout");
   } else {
     revalidarCadastros("/contratos", "/recebimentos", "/paineis/empreendimentos", "/executivo");
   }
-  voltar(ROTAS.unidades, {
+  return {
     ok: resultado.mudouEmpreendimento
       ? "Empreendimento alterado. Contratos e recebimentos acompanharam o imóvel, sem duplicação ou alteração de valores."
       : "Imóvel atualizado.",
-  });
+  };
 }
 
 export async function definirStatusUnidade(formData: FormData): Promise<void> {
@@ -360,8 +373,25 @@ async function cpfJaUsado(cpfCnpj: string, ignorarId?: string): Promise<boolean>
   return existente !== null;
 }
 
+export async function salvarLocatarioNaTela(formData: FormData): Promise<Aviso> {
+  await exigirPermissaoAcesso("cadastros.editar", { global: true });
+  await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
+  return formData.has("id") ? atualizarLocatarioValidado(formData) : criarLocatarioValidado(formData);
+}
+
 export async function criarLocatario(formData: FormData): Promise<void> {
   await exigirPermissaoAcesso("cadastros.editar", { global: true });
+  await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
+  voltar(ROTAS.locatarios, await criarLocatarioValidado(formData));
+}
+
+export async function atualizarLocatario(formData: FormData): Promise<void> {
+  await exigirPermissaoAcesso("cadastros.editar", { global: true });
+  await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
+  voltar(ROTAS.locatarios, await atualizarLocatarioValidado(formData));
+}
+
+async function criarLocatarioValidado(formData: FormData): Promise<Aviso> {
   await exigirSessao();
   const nome = nomeValido(campo(formData, "nome"), 160);
   const contato = nomeValido(campo(formData, "contato"), 200);
@@ -369,15 +399,15 @@ export async function criarLocatario(formData: FormData): Promise<void> {
   const cobranca = dadosCobrancaLocatario(formData);
 
   if (!nome) {
-    voltar(ROTAS.locatarios, { erro: "Informe o nome do inquilino com até 160 caracteres." });
+    return { erro: "Informe o nome do inquilino com até 160 caracteres." };
   }
   if (campo(formData, "contato") && !contato) {
-    voltar(ROTAS.locatarios, { erro: "O contato deve ter até 200 caracteres." });
+    return { erro: "O contato deve ter até 200 caracteres." };
   }
-  if (cpf.erro) voltar(ROTAS.locatarios, { erro: cpf.erro });
-  if (cobranca.erro) voltar(ROTAS.locatarios, { erro: cobranca.erro });
+  if (cpf.erro) return { erro: cpf.erro };
+  if (cobranca.erro) return { erro: cobranca.erro };
   if (cpf.valor && (await cpfJaUsado(cpf.valor))) {
-    voltar(ROTAS.locatarios, { erro: "Já existe um inquilino com esse CPF/CNPJ." });
+    return { erro: "Já existe um inquilino com esse CPF/CNPJ." };
   }
 
   try {
@@ -391,18 +421,17 @@ export async function criarLocatario(formData: FormData): Promise<void> {
       },
     });
   } catch {
-    voltar(ROTAS.locatarios, { erro: "Não foi possível cadastrar o inquilino." });
+    return { erro: "Não foi possível cadastrar o inquilino." };
   }
 
   revalidarCadastros("/contratos", "/recebimentos", "/paineis/empreendimentos");
-  voltar(ROTAS.locatarios, { ok: "Inquilino cadastrado." });
+  return { ok: "Inquilino cadastrado." };
 }
 
-export async function atualizarLocatario(formData: FormData): Promise<void> {
-  await exigirPermissaoAcesso("cadastros.editar", { global: true });
+async function atualizarLocatarioValidado(formData: FormData): Promise<Aviso> {
   await exigirSessao();
   const id = campo(formData, "id");
-  if (!await recursoEstaAtivo(prisma, "LOCATARIO", id)) voltar(ROTAS.locatarios, { erro: "Este inquilino foi excluído ou mesclado." });
+  if (!await recursoEstaAtivo(prisma, "LOCATARIO", id)) return { erro: "Este inquilino foi excluído ou mesclado." };
   const nome = nomeValido(campo(formData, "nome"), 160);
   const contatoInformado = campo(formData, "contato");
   const contato = nomeValido(contatoInformado, 200);
@@ -410,24 +439,24 @@ export async function atualizarLocatario(formData: FormData): Promise<void> {
   const cobranca = dadosCobrancaLocatario(formData);
 
   if (!id || !nome) {
-    voltar(ROTAS.locatarios, {
+    return {
       erro: "Informe o inquilino e um nome válido.",
       editar: id || undefined,
-    });
+    };
   }
   if (contatoInformado && !contato) {
-    voltar(ROTAS.locatarios, { erro: "O contato deve ter até 200 caracteres.", editar: id });
+    return { erro: "O contato deve ter até 200 caracteres.", editar: id };
   }
-  if (cpf.erro) voltar(ROTAS.locatarios, { erro: cpf.erro, editar: id });
-  if (cobranca.erro) voltar(ROTAS.locatarios, { erro: cobranca.erro, editar: id });
+  if (cpf.erro) return { erro: cpf.erro, editar: id };
+  if (cobranca.erro) return { erro: cobranca.erro, editar: id };
 
   const existente = await prisma.locatario.findUnique({ where: { id } });
-  if (!existente) voltar(ROTAS.locatarios, { erro: "Inquilino não encontrado." });
+  if (!existente) return { erro: "Inquilino não encontrado." };
   if (cpf.valor && (await cpfJaUsado(cpf.valor, id))) {
-    voltar(ROTAS.locatarios, {
+    return {
       erro: "Já existe outro inquilino com esse CPF/CNPJ.",
       editar: id,
-    });
+    };
   }
 
   try {
@@ -442,12 +471,12 @@ export async function atualizarLocatario(formData: FormData): Promise<void> {
       },
     });
   } catch {
-    voltar(ROTAS.locatarios, {
+    return {
       erro: "Não foi possível atualizar o inquilino.",
       editar: id,
-    });
+    };
   }
 
   revalidarCadastros("/contratos", "/recebimentos", "/paineis/empreendimentos", "/executivo");
-  voltar(ROTAS.locatarios, { ok: "Inquilino atualizado." });
+  return { ok: "Inquilino atualizado." };
 }

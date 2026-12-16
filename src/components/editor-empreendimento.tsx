@@ -66,8 +66,8 @@ function FormularioEmpreendimento({ item, retorno, fechar, limparUrl }: { item?:
           const destino = new URL(retorno, window.location.origin);
           destino.searchParams.set("ok", resultado.ok ?? "Empreendimento salvo.");
           fechar();
+          // A action já revalidou os dados. Um refresh concorrente reabria o formulário da URL anterior.
           router.replace(`${destino.pathname}${destino.search}`, { scroll: false });
-          router.refresh();
         } catch { setErro("Não foi possível salvar. Confira sua conexão e tente novamente."); }
         finally { bloqueado.current = false; }
       });

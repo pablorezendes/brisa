@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 
 export default async function ResultadoPage({ searchParams }: { searchParams: Promise<{ mes?: string; ano?: string; de?: string; ate?: string }> }) {
   await exigirPaginaAcesso("/relatorios/resultado");
-  if (!podeAbrirRota(await acessoAtual(), "/executivo")) redirect("/carteira?aba=financeiro");
+  if (!podeAbrirRota(await acessoAtual(), "/executivo")) {
+    redirect(hrefFinanceiroPeriodo("/relatorios", await searchParams, { indisponivel: "1" }));
+  }
   redirect(hrefFinanceiroPeriodo("/executivo", await searchParams));
 }

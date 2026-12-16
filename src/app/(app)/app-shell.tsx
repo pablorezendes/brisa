@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { IconeMenu, type IconeMenuNome } from "@/components/icones-menu";
+import { NovoRapido } from "@/components/novo-rapido";
+import { destinoDisponivel } from "@/lib/interface/atalhos-operacao";
 import { PERFIS_COMISSOES } from "@/lib/permissoes-comissoes";
 import { podeNavegar, type NavegacaoAcesso } from "@/lib/acesso/politica";
 
@@ -16,7 +18,7 @@ type ItemMenu = {
   perfis?: readonly string[];
   aliases?: readonly string[];
   exceto?: readonly string[];
-  grupo?: "banco";
+  grupo?: "banco" | "consulta";
 };
 
 type ModuloMenu = {
@@ -34,7 +36,6 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
     titulo: "Visão",
     itens: [
       { tipo: "link", href: "/carteira", rotulo: "Minha carteira", icone: "empreendimentos" },
-      { tipo: "link", href: "/", rotulo: "Visão geral", icone: "inicio", correspondencia: "exata" },
       { tipo: "link", href: "/executivo", rotulo: "Executivo", icone: "executivo" },
     ],
   },
@@ -47,11 +48,11 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
         rotulo: "Cadastros",
         icone: "cadastros",
         itens: [
-          { tipo: "link", href: "/cadastros", rotulo: "Visão cadastral", correspondencia: "exata" },
-          { tipo: "link", href: "/cadastros/base-unificada", rotulo: "Base unificada", icone: "integracao", perfis: ["ADMINISTRADOR", "FINANCEIRO"] },
+          { tipo: "link", href: "/cadastros", rotulo: "Cadastrar e consultar", correspondencia: "exata" },
+          { tipo: "link", href: "/cadastros/base-unificada", rotulo: "Consulta geral", grupo: "consulta", icone: "integracao", perfis: ["ADMINISTRADOR", "FINANCEIRO"] },
           { tipo: "link", href: "/cadastros/pessoas", rotulo: "Pessoas e empresas", icone: "pessoas" },
           { tipo: "link", href: "/cadastros/fornecedores", rotulo: "Fornecedores", icone: "pessoas" },
-          { tipo: "link", href: "/cadastros/imoveis-legado", rotulo: "Imóveis do legado", icone: "imoveis-legado" },
+          { tipo: "link", href: "/cadastros/imoveis-legado", rotulo: "Imóveis do Widesys", grupo: "consulta", icone: "imoveis-legado" },
           { tipo: "link", href: "/cadastros/empreendimentos", rotulo: "Empreendimentos", icone: "empreendimentos" },
           { tipo: "link", href: "/cadastros/unidades", rotulo: "Imóveis e unidades", icone: "unidades" },
           { tipo: "link", href: "/cadastros/locatarios", rotulo: "Inquilinos", icone: "locatarios" },
@@ -68,7 +69,6 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
           { tipo: "link", href: "/recebimentos", rotulo: "Contas a receber", icone: "recebimentos", aliases: ["/financeiro/contas-a-receber"] },
           { tipo: "link", href: "/financeiro/contas-a-pagar", rotulo: "Contas a pagar", icone: "financeiro", perfis: ["ADMINISTRADOR", "FINANCEIRO"] },
           { tipo: "link", href: "/caixa", rotulo: "Entradas e saídas", icone: "caixa", aliases: ["/financeiro/movimentacoes"] },
-          { tipo: "link", href: "/paineis/cobranca", rotulo: "Cobranças", icone: "cobranca" },
           { tipo: "link", href: "/financeiro/comissoes", rotulo: "Comissões", icone: "comissoes", perfis: PERFIS_COMISSOES },
           { tipo: "link", href: "/financeiro/boletos", rotulo: "Boletos", icone: "boletos", grupo: "banco" },
           { tipo: "link", href: "/financeiro/conciliacao", rotulo: "Conferir pagamentos", icone: "conciliacao", grupo: "banco" },
@@ -105,7 +105,6 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
         icone: "analises",
         itens: [
           { tipo: "link", href: "/relatorios", rotulo: "Central de relatórios", icone: "relatorios", correspondencia: "exata" },
-          { tipo: "link", href: "/relatorios/inadimplencia", rotulo: "Inadimplência", icone: "cobranca" },
         ],
       },
     ],
@@ -217,6 +216,7 @@ function ModuloNav({
   const idConteudo = `submenu-${modulo.id}`;
   const submenuVisivel = expandido && !compacto;
   const grupos = [
+    { id: "consulta", rotulo: "Outras consultas" },
     { id: "banco", rotulo: "Banco e serviços" },
   ].map((grupo) => ({ ...grupo, itens: modulo.itens.filter((item) => item.grupo === grupo.id) }))
     .filter((grupo) => grupo.itens.length > 0);
@@ -325,7 +325,7 @@ export default function AppShell({
         ? {
             ...entrada,
             itens: entrada.itens.filter(
-              (item) => (!item.perfis || item.perfis.includes(perfil)) && podeNavegar(acesso, item.href),
+              (item) => (!item.perfis || item.perfis.includes(perfil)) && destinoDisponivel(acesso, perfil, item.href),
             ),
           }
         : entrada,
@@ -380,6 +380,7 @@ export default function AppShell({
   }, [aberto]);
 
   const itemAtual = ITENS_COM_CONTEXTO.find(({ item }) => rotaAtiva(pathname, item));
+  const inicioModulo = itemAtual?.contexto === "Cadastros" ? "/cadastros" : itemAtual?.contexto === "Financeiro" ? "/financeiro" : null;
   const iniciais = nome.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0]?.toUpperCase()).join("") || "B";
 
   function alternarModulo(modulo: ModuloMenu) {
@@ -393,7 +394,7 @@ export default function AppShell({
     setEstadoModulos((estadoAtual) => {
       const atuais = estadoAtual.pathname === pathname ? estadoAtual.valores : {};
       const foiAlterado = Object.prototype.hasOwnProperty.call(atuais, modulo.id);
-      const expandidoAgora = foiAlterado ? atuais[modulo.id] : contemRotaAtiva;
+      const expandidoAgora = foiAlterado ? atuais[modulo.id] : !Object.keys(atuais).length && contemRotaAtiva;
       return {
         pathname,
         valores: { [modulo.id]: !expandidoAgora },
@@ -420,7 +421,7 @@ export default function AppShell({
           <IconeMenu nome="menu" className="h-[21px] w-[21px]" />
         </button>
         <MarcaBrisa apenasIcone />
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-[11px] font-bold text-white">{iniciais}</span>
+        <NovoRapido acesso={acesso} perfil={perfil} />
       </header>
 
       {aberto ? (
@@ -489,7 +490,7 @@ export default function AppShell({
                   );
                   const expandido = foiAlterado
                     ? modulosAbertos[entrada.id]
-                    : moduloAtivo;
+                    : !Object.keys(modulosAbertos).length && moduloAtivo;
 
                   return (
                     <ModuloNav
@@ -541,16 +542,14 @@ export default function AppShell({
       >
         <div className="sticky top-0 z-20 hidden h-[64px] items-center justify-between border-b border-[#dde5e7] bg-white/95 px-8 backdrop-blur-sm lg:flex">
           <div className="flex items-center gap-2 text-[12px] text-[#596b6f]">
-            <span className="font-medium">{itemAtual?.contexto ?? "Gestão imobiliária"}</span>
+            {inicioModulo && inicioModulo !== pathname && podeNavegar(acesso, inicioModulo)
+              ? <Link href={inicioModulo} className="font-medium hover:underline">{itemAtual?.contexto}</Link>
+              : <span className="font-medium">{itemAtual?.contexto ?? "Gestão imobiliária"}</span>}
             <span className="text-[#c0c9cb]">/</span>
             <span className="font-semibold text-[#25383b]">{itemAtual?.item.rotulo ?? "Brisa"}</span>
           </div>
           <div className="flex items-center gap-4">
-            <span className="inline-flex items-center gap-2 text-[11px] font-medium text-[#596b6f]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#35a56f] shadow-[0_0_0_3px_rgba(53,165,111,0.12)]" />
-              Sistema atualizado
-            </span>
-            <span className="h-5 w-px bg-[#dde5e7]" />
+            <NovoRapido acesso={acesso} perfil={perfil} />
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#e7efed] text-[10px] font-bold text-[#315e55]">{iniciais}</span>
           </div>
         </div>

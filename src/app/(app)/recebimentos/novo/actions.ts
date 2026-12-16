@@ -4,13 +4,14 @@ import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { exigirPermissaoAcesso } from "@/lib/acesso/servidor";
+import { acessoAtual, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import { exigirPermissaoFinanceira } from "@/lib/autorizacao";
 import { prisma } from "@/lib/db";
 import { RE_MES, taxaComissaoParaMes } from "@/lib/consultas/locacao";
 import { recursoEstaAtivo } from "@/lib/governanca/filtros";
 import { campoLancamento, dataLancamentoValida, idLancamentoValido, valorLancamento } from "@/lib/dominio/lancamento-manual";
 import { validarRetornoFinanceiro } from "@/lib/interface/contexto-financeiro";
+import { aposSalvarConta } from "@/lib/interface/retorno-nova-conta";
 import { contemComissaoRestrita } from "@/lib/despesas/sigilo";
 import { normalizar } from "@/lib/dominio/normalizacao";
 import { buscarContratoWidesysParaRecebimento } from "@/lib/consultas/contratos-para-recebimento";
@@ -54,8 +55,9 @@ function concluirBaixa(retorno: string): never {
 }
 
 export async function salvarRecebimentoManual(id: string, _estado: { erro?: string }, form: FormData): Promise<{ erro?: string }> {
-  const acesso = await exigirPermissaoAcesso("recebimentos.editar", { global: true });
+  await exigirPermissaoAcesso("recebimentos.editar", { global: true });
   await exigirPermissaoFinanceira("CONCILIAR_PAGAMENTOS");
+  const acesso = await acessoAtual();
   if (!idLancamentoValido(id)) return { erro: "Abra o formulário novamente para registrar a conta." };
 
   const contratoId = campoLancamento(form, "contratoId");
@@ -70,9 +72,15 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
 
   const dataPagamento = campoLancamento(form, "dataPagamento");
   const valorRecebido = campoLancamento(form, "recebido");
+  const modo = campoLancamento(form, "modoPagamento");
+  if (modo && !["ABERTO", "TOTAL", "PARCIAL"].includes(modo)) return { erro: "Escolha a situação do recebimento." };
+  if (modo === "ABERTO" && dataPagamento) return { erro: "Uma conta em aberto não pode ter data de recebimento." };
+  if ((modo === "TOTAL" || modo === "PARCIAL") && !dataPagamento) return { erro: "Informe a data do recebimento." };
+  if (modo === "TOTAL" && valorRecebido) return { erro: "Escolha recebimento parcial para informar outro valor." };
   if (valorRecebido && !dataPagamento) return { erro: "Informe a data do recebimento." };
   if (dataPagamento && !dataLancamentoValida(dataPagamento)) return { erro: "Informe uma data de recebimento válida." };
   const recebido = dataPagamento ? (valorRecebido ? valorLancamento(valorRecebido) : valor) : null;
+  if (modo === "PARCIAL" && (!recebido || recebido >= valor)) return { erro: "No recebimento parcial, informe um valor maior que zero e menor que o total da conta." };
   if (dataPagamento && (recebido === null || recebido > valor)) return { erro: "O valor recebido deve ser positivo e até o valor da conta." };
   const via = dataPagamento ? campoLancamento(form, "via") : null;
   if (via !== null && !VIAS.has(via)) return { erro: "Informe a forma de recebimento." };
@@ -142,7 +150,10 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
     throw erro;
   }
   revalidatePath("/", "layout");
-  redirect(`/recebimentos?${new URLSearchParams({ mes, ok: "Conta a receber registrada." })}`);
+  const mensagem = recebido === null ? "Conta a receber salva em aberto."
+    : recebido === valor ? "Conta quitada e entrada registrada no caixa."
+    : "Recebimento parcial registrado no caixa. O saldo continua em aberto.";
+  redirect(aposSalvarConta("/recebimentos", acesso, mes, `BRISA:RECEBER:${id}`, mensagem));
 }
 
 export async function registrarBaixaRecebimentoManual(recebimentoId: string, id: string, retorno: string, _estado: { erro?: string }, form: FormData): Promise<{ erro?: string }> {

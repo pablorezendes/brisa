@@ -24,6 +24,7 @@ export const metadata = { title: "Empreendimentos — Cadastros — Brisa" };
 type SearchParams = Promise<{
   q?: string;
   status?: string;
+  novo?: string;
   editar?: string;
   ok?: string;
   erro?: string;
@@ -91,6 +92,7 @@ export default async function PaginaEmpreendimentos({ searchParams }: { searchPa
       <PageHeader titulo="Empreendimentos" descricao="Organize seus prédios e grupos de imóveis em um só lugar."
         acoes={<><Link href="/cadastros/unidades" className={btnSecundario}>Ver todos os imóveis</Link>{podeEditar && <EditorEmpreendimento retorno={retorno} />}</>} />
       <AvisosCadastro ok={sp.ok} erro={sp.erro} />
+      {podeEditar && !sp.editar && sp.novo === "1" && <EditorEmpreendimento abrirInicial retorno={retorno} />}
       {editando && <EditorEmpreendimento key={editando.id} abrirInicial retorno={retorno} item={itens.find(e => e.id === editando.id) ?? editando} />}
       <Card className={styles.painel}>
         <div className={styles.cabecalho}>
@@ -113,6 +115,7 @@ export default async function PaginaEmpreendimentos({ searchParams }: { searchPa
               <dl className={styles.numeros}><div><dt>Imóveis</dt><dd>{item.imoveis}</dd></div><div><dt>Contratos abertos</dt><dd>{item.contratos}</dd></div></dl>
               <div className={styles.acoes}>
                 <Link href={`/cadastros/unidades?${new URLSearchParams({ empreendimento: item.id })}`} className="rounded-lg px-2 py-2 text-xs font-semibold text-oliva-escura hover:bg-oliva/5" aria-label={`Ver imóveis de ${item.nome}`}>Ver imóveis <span aria-hidden="true">↗</span></Link>
+                {podeEditar && item.ativo && !item.imoveis && <Link href={`/cadastros/unidades?novo=1&empreendimento=${encodeURIComponent(item.id)}`} className={btnSecundario}>+ Novo imóvel</Link>}
                 {podeEditar && <EditorEmpreendimento item={item} retorno={retorno} />}
                 {(podeEditar || podeExcluir) && <OpcoesEmpreendimento nome={item.nome}>
                   {podeEditar && (item.ativo && item.unidadesAtivas > 0 ? <p className="px-3 py-2 text-xs leading-relaxed text-tinta-suave">Para desativar, desative primeiro os imóveis deste empreendimento.</p> :

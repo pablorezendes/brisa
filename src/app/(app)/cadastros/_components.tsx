@@ -12,106 +12,11 @@ export type SecaoCadastro =
   | "unidades"
   | "locatarios";
 
-const SECOES: {
-  id: SecaoCadastro;
-  href: string;
-  rotulo: string;
-  descricao: string;
-  icone: Extract<
-    IconeMenuNome,
-    "inicio" | "pessoas" | "imoveis-legado" | "empreendimentos" | "unidades" | "locatarios"
-  >;
-}[] = [
-  {
-    id: "inicio",
-    href: "/cadastros",
-    rotulo: "Resumo",
-    descricao: "Visão geral dos cadastros",
-    icone: "inicio",
-  },
-  {
-    id: "base-unificada",
-    href: "/cadastros/base-unificada",
-    rotulo: "Base unificada",
-    descricao: "Todas as origens, uma consulta",
-    icone: "pessoas",
-  },
-  {
-    id: "pessoas",
-    href: "/cadastros/pessoas",
-    rotulo: "Pessoas",
-    descricao: "Pessoas, empresas e seus papéis",
-    icone: "pessoas",
-  },
-  {
-    id: "fornecedores",
-    href: "/cadastros/fornecedores",
-    rotulo: "Fornecedores",
-    descricao: "Prestadores e empresas de apoio",
-    icone: "pessoas",
-  },
-  {
-    id: "imoveis-legado",
-    href: "/cadastros/imoveis-legado",
-    rotulo: "Base legada",
-    descricao: "Imóveis e situação na origem",
-    icone: "imoveis-legado",
-  },
-  {
-    id: "empreendimentos",
-    href: "/cadastros/empreendimentos",
-    rotulo: "Empreendimentos",
-    descricao: "Prédios e grupos patrimoniais",
-    icone: "empreendimentos",
-  },
-  {
-    id: "unidades",
-    href: "/cadastros/unidades",
-    rotulo: "Imóveis",
-    descricao: "Salas, casas e unidades",
-    icone: "unidades",
-  },
-  {
-    id: "locatarios",
-    href: "/cadastros/locatarios",
-    rotulo: "Inquilinos",
-    descricao: "Pessoas e empresas locatárias",
-    icone: "locatarios",
-  },
-];
-
 export function NavegacaoCadastros({ atual }: { atual: SecaoCadastro }) {
-  return (
-    <nav
-      aria-label="Seções de cadastros"
-      className="mb-5 overflow-x-auto rounded-xl border border-contorno bg-carta p-1.5 shadow-[0_1px_2px_rgba(16,35,38,0.035)]"
-    >
-      <div className="flex min-w-max gap-1">
-        {SECOES.map((secao) => {
-          const ativa = secao.id === atual;
-          return (
-            <Link
-              key={secao.id}
-              href={secao.href}
-              aria-current={ativa ? "page" : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3.5 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oliva/25 ${
-                ativa
-                  ? "bg-[#e8f1ee] text-oliva-escura"
-                  : "text-tinta-suave hover:bg-[#f5f7f7] hover:text-tinta"
-              }`}
-            >
-              <IconeMenu nome={secao.icone} tamanho={19} />
-              <span>
-                <span className="block text-[12px] font-bold">{secao.rotulo}</span>
-                <span className="hidden text-[10px] leading-tight opacity-75 lg:block">
-                  {secao.descricao}
-                </span>
-              </span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+  return atual === "inicio" ? null : (
+    <Link href="/cadastros" className="inline-flex items-center gap-2 py-1 text-sm font-medium text-[#226452] hover:underline lg:hidden">
+      ← Cadastros
+    </Link>
   );
 }
 

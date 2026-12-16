@@ -48,7 +48,13 @@ beforeEach(() => {
 describe("filtros das apurações nativas reconciliadas", () => {
   it("retira pagamentos de notas restritas dos totais e listas para não administradores", async () => {
     mocks.acesso.mockResolvedValue({ perfil: "FINANCEIRO" });
-    expect(await filtroCaixaUnificado()).toEqual({ AND: [{}, { OR: [{ despesaDocumento: { is: null } }, { despesaDocumento: { is: { restrita: false } } }] }] });
+    expect(await filtroCaixaUnificado()).toEqual({ AND: [{}, {
+      OR: [{ despesaDocumento: { is: null } }, { despesaDocumento: { is: { restrita: false } } }],
+      NOT: [
+        { recebimentoWidesysLocal: { is: { restrito: true } } },
+        { baixaContaReceberContratoLegado: { is: { conta: { restrito: true } } } },
+      ],
+    }] });
     mocks.acesso.mockResolvedValue({ perfil: "ADMINISTRADOR" });
     expect(await filtroCaixaUnificado()).toEqual({});
   });

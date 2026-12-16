@@ -4,7 +4,7 @@ import { basename, join, resolve, sep } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { criarSchemaSinteticoDespesas } from "../despesas/testes-banco";
-import { alterarSituacaoFornecedor, buscaFornecedores, listarFornecedores, resolverFornecedorDespesa, salvarFornecedor, vincularPessoaFornecedor } from "./servico";
+import { alterarSituacaoFornecedor, buscaFornecedores, listarFornecedores, resolverFornecedorDespesa, salvarFornecedor, salvarPessoaBrisa, vincularPessoaFornecedor } from "./servico";
 import type { SalvarFornecedorEntrada } from "./tipos";
 
 let dir: string; let db: PrismaClient; let n = 0; let req = 0;
@@ -96,5 +96,34 @@ describe("cadastro de fornecedores", () => {
     const lista = await listarFornecedores(db, {}, admin); expect(lista.total).toBe(27); expect(lista.itens).toHaveLength(25); expect(lista.paginas).toBe(2);
     const ultima = await listarFornecedores(db, { pagina: 2 }, admin); expect(ultima.itens).toHaveLength(2); expect(ultima.itens.some(p => p.origem === "WIDESYS")).toBe(true);
     expect(await buscaFornecedores(db, { termo: "Empresa 01" }, admin)).toHaveLength(1);
+  });
+});
+
+describe("pessoas e empresas", () => {
+  it("cadastra e edita um proprietário sem criar um fornecedor ou lançar despesas", async () => {
+    const dados = entrada({ nome: "Proprietário de teste" });
+    const pessoa = await salvarPessoaBrisa(db, dados, admin, "PROPRIETARIO");
+    expect((await salvarPessoaBrisa(db, dados, admin, "PROPRIETARIO")).id).toBe(pessoa.id);
+    expect(await db.pessoa.count()).toBe(1);
+    expect(await buscaFornecedores(db, {}, admin)).toHaveLength(0);
+    const editada = await salvarPessoaBrisa(db, entrada({
+      nome: "Pessoa de teste", id: pessoa.id, atualizadoEm: pessoa.atualizadoEm,
+    }), admin, "PROPRIETARIO");
+    expect(editada).toMatchObject({ id: pessoa.id, nome: "Pessoa de teste", origem: "BRISA" });
+    await expect(salvarFornecedor(db, entrada(), admin)).rejects.toMatchObject({ codigo: "DOCUMENTO_EXISTENTE" });
+    await vincularPessoaFornecedor(db, pessoa.id, admin);
+    expect(await db.pessoa.count()).toBe(1);
+    expect(await db.pessoaPapel.count()).toBe(2);
+    expect(await db.despesaDocumento.count()).toBe(0);
+  });
+
+  it("impede documento repetido, papel inválido, edição do Widesys e acesso sem permissão", async () => {
+    const id = await pessoaLegada();
+    const dados = entrada({ cpfCnpj: "12345678000199" });
+    await expect(salvarPessoaBrisa(db, dados, admin, "FIADOR")).rejects.toMatchObject({ codigo: "DOCUMENTO_EXISTENTE" });
+    await expect(salvarPessoaBrisa(db, { ...dados, id }, admin, "FIADOR")).rejects.toMatchObject({ codigo: "ORIGEM_PROTEGIDA" });
+    await expect(salvarPessoaBrisa(db, dados, admin, "INQUILINO")).rejects.toMatchObject({ codigo: "CAMPO_INVALIDO" });
+    await expect(salvarPessoaBrisa(db, dados, { id: "invalido" }, "FIADOR")).rejects.toMatchObject({ codigo: "SEM_PERMISSAO" });
+    expect(await db.pessoa.count()).toBe(1);
   });
 });

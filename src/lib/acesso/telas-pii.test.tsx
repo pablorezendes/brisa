@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   acesso: vi.fn(), contar: vi.fn(), listar: vi.fn(), editar: vi.fn(), contrato: vi.fn(), recebimentos: vi.fn(),
   politica: null as PoliticaAcesso | null,
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("server-only", () => ({}));
 vi.mock("./servidor", () => ({
   acessoAtual: mocks.acesso, exigirPaginaAcesso: vi.fn(), exigirPermissaoAcesso: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("../db", () => ({ prisma: { locatario: {
   count: mocks.contar, findMany: mocks.listar, findFirst: mocks.editar,
 } } }));
 vi.mock("@/app/(app)/cadastros/actions", () => ({
+  salvarLocatarioNaTela: vi.fn(),
   atualizarLocatario: vi.fn(), criarLocatario: vi.fn(),
 }));
 vi.mock("@/app/(app)/contratos/actions", () => ({ encerrarContrato: vi.fn() }));
@@ -124,5 +126,18 @@ describe("HTML de cadastros nativos respeita PII e capacidade de edição", () =
     expect(html).not.toContain("Excluir da plataforma");
     expect(html).not.toContain("modo=excluir");
     expect(mocks.editar).toHaveBeenCalledWith({ where: { AND: [{ id: "l-1" }, {}] } });
+  });
+
+  it("abre Novo inquilino via atalho e exige edição e acesso aos documentos", async () => {
+    const params = { searchParams: Promise.resolve({ novo: "1" }) };
+    conceder(["cadastros.editar"]);
+    expect(renderToStaticMarkup(await PaginaLocatarios(params))).not.toContain("<dialog");
+    conceder(["cadastros.editar", "cadastros.sensiveis"]);
+    const html = renderToStaticMarkup(await PaginaLocatarios(params));
+    expect(html).toContain("Cadastrar inquilino");
+    expect(html).toContain('name="telefone"');
+    expect(html).toContain('name="email"');
+    expect(html).toContain('name="cpfCnpj"');
+    expect(mocks.editar).not.toHaveBeenCalled();
   });
 });

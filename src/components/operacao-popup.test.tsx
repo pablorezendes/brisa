@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Children, isValidElement, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,7 +105,7 @@ beforeEach(() => {
 });
 
 describe("popup financeiro integrado à lista SSR", () => {
-  it("abre detalhes e exclusão por GET na própria lista, sem depender da transição RSC", async () => {
+  it("abre detalhes e exclusão na própria lista, preservando filtros e página", async () => {
     const itens = linhasEnviadasAoCliente(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar", parametros: filtros }));
     const arvore = TabelaOperacaoUnificada({ itens, financeiro: true, exibirDominio: false, exibirValor: false, contextual: true });
     const tipos: unknown[] = [];
@@ -122,14 +123,26 @@ describe("popup financeiro integrado à lista SSR", () => {
       });
     }
     conferir(arvore);
-    expect(tipos).toEqual(["a", "a", "a"]);
+    expect(tipos).toEqual([Link, Link, Link]);
+  });
+
+  it("evita que o filtro seja recriado no lugar da tabela e preserva a situação no popup", async () => {
+    const arvore = await OperacaoUnificada({ dominio: "RECEBER", titulo: "Receber", base: "/recebimentos", parametros: { mes: "2026-12", situacao: "aberto" } });
+    const html = renderToStaticMarkup(arvore);
+    expect(html.match(/name="q"/g)).toHaveLength(1);
+    expect(links(html, "Ver detalhes")[0].searchParams.get("situacao")).toBe("aberto");
+    expect(links(html, "Recebidas")[0].searchParams.get("situacao")).toBe("quitado");
+    expect(links(html, "Vencidas")[0].searchParams.has("situacao")).toBe(false);
+    expect(links(html, "Todas")[0].searchParams.get("mes")).toBe("2026-12");
   });
 
   it("mantém navegação financeira curta, sem abas de cadastro", async () => {
     const html = renderToStaticMarkup(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar" }));
-    const nav = html.match(/<nav aria-label="Listas do financeiro"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
-    expect(nav).toContain("Dados do Widesys");
-    expect(nav).toContain("Entradas e saídas");
+    const nav = html.match(/<nav aria-label="Atalhos por situação"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+    expect(nav).toContain("Vencidas");
+    expect(nav).toContain("Em aberto");
+    expect(nav).toContain("Pagas");
+    expect(nav).not.toContain("/recebimentos");
     expect(nav).not.toContain("Pessoas");
     expect(nav).not.toContain("Contratos");
     expect(nav).not.toContain("Resolver duplicidades");
@@ -140,8 +153,9 @@ describe("popup financeiro integrado à lista SSR", () => {
     mocks.perfil.mockResolvedValue("FINANCEIRO");
     mocks.acesso.mockResolvedValue({ usuarioId: "teste", perfil: "FINANCEIRO", ativo: true, global: true, regras: [], permissoes: ["financeiro.ver", "cadastros.sensiveis"] });
     const html = renderToStaticMarkup(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar" }));
-    const nav = html.match(/<nav aria-label="Listas do financeiro"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
-    expect(nav).toContain("A receber");
+    const nav = html.match(/<nav aria-label="Atalhos por situação"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+    expect(nav).toContain("Vencidas");
+    expect(html).not.toContain("Ver detalhes");
     expect(nav).not.toContain("Dados do Widesys");
     expect(nav).not.toContain("Entradas e saídas");
   });
@@ -152,10 +166,10 @@ describe("popup financeiro integrado à lista SSR", () => {
     expect(html).toContain('name="estado"');
     expect(html).toContain('name="de"');
     expect(html).toContain('name="ate"');
-    expect(html).toContain('name="vencidos"');
+    expect(html).toContain('vencidos=1');
     expect(html).not.toContain("Ferramentas de conferência e base original");
     expect(html).not.toContain("Reanalisar correspondências");
-    expect(html).toContain("Entenda a situação");
+    expect(html).not.toContain("Entenda a situação");
   });
 
   it("mostra filtros avançados aplicados e preserva o filtro de data", async () => {
@@ -181,7 +195,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     expect(itens[24].titulo).toBe("Título 24");
     expect(itens[0]).not.toHaveProperty("correspondencias");
     expect(JSON.stringify(itens)).not.toContain("SEGREDO");
-    expect(Object.keys(itens[0]).sort()).toEqual(["chave", "dominio", "titulo", "descricao", "origens", "papeis", "estado", "conferidoManualmente", "conferidoPorRegra", "conferidoNaOrigem", "cancelado", "informativo", "contabiliza", "aviso", "impacto", "data", "competencia", "valor", "pago", "aberto", "natureza", "hrefDetalhe", "hrefCadastro", "exclusao", "rateio"].sort());
+    expect(Object.keys(itens[0]).sort()).toEqual(["chave", "dominio", "titulo", "descricao", "origens", "vencido", "ocultarDetalhe", "papeis", "estado", "conferidoManualmente", "conferidoPorRegra", "conferidoNaOrigem", "cancelado", "informativo", "contabiliza", "aviso", "impacto", "data", "competencia", "valor", "pago", "aberto", "natureza", "hrefDetalhe", "hrefCadastro", "exclusao", "rateio"].sort());
     expect(itens[0].rateio).toEqual({ origemChave: "WIDESYS:PAGAR:linha_0" });
   });
 
@@ -203,8 +217,8 @@ describe("popup financeiro integrado à lista SSR", () => {
     const arvore = await OperacaoUnificada({ dominio: "RECEBER", titulo: "Receber", base: "/recebimentos" });
     expect(linhasEnviadasAoCliente(arvore)[0].conferidoPorRegra).toBe(true);
     const html = renderToStaticMarkup(arvore);
-    expect(html).toContain(">Incluído nos totais<");
-    expect(html).toContain("Este registro compõe os totais");
+    expect(html).toContain(">Em aberto<");
+    expect(html).not.toContain("Entenda a situação");
     expect(html).not.toContain("correspondência(s) para comparar");
     expect(html).not.toMatch(/<button[^>]*>Conferir<\/button>/);
   });
@@ -217,7 +231,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     expect(itens[0]).toMatchObject({ valor: null, pago: null, aberto: null, natureza: null });
   });
 
-  it("a base cadastral envia apenas as contagens exibidas no resumo", async () => {
+  it("a base cadastral não envia um resumo financeiro ao cliente", async () => {
     const dados = lista();
     dados.resumo = {
       ...dados.resumo, ativos: 12, vinculados: 3, pendentes: 4, quarentena: 2,
@@ -226,10 +240,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     };
     mocks.listar.mockResolvedValue(dados);
     const arvore = await OperacaoUnificada({ titulo: "Base cadastral", base: "/cadastros/base-unificada" });
-    expect(resumoEnviadoAoCliente(arvore)).toEqual({
-      financeiro: false, movimento: false, fonteFinanceiraUnica: false, ativos: 12, vinculados: 3, pendentes: 4, quarentena: 2,
-      devido: 0, pago: 0, aberto: 0, entradas: 0, saidas: 0,
-    });
+    expect(resumoEnviadoAoCliente(arvore)).toBeUndefined();
   });
 
   it("não envia URL de exclusão a financeiro, mesmo com a permissão extra", async () => {
@@ -245,7 +256,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     dados.itens[0] = { ...dados.itens[0], valor: 987600, pago: 345200, aberto: 642400 };
     mocks.listar.mockResolvedValue(dados);
     const html = renderToStaticMarkup(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar" }));
-    expect(html).toContain('class="tabela tabela--acoes tabela-financeira"');
+    expect(html).toContain('class="tabela tabela--acoes tabela-operacional tabela-financeira"');
     const compacta = html.match(/<td class="tabela-valores-agrupados">([\s\S]*?)<\/td>/)?.[1];
     expect(compacta).toContain("<dt>Devido</dt>");
     expect(compacta).toContain("<dt>Pago</dt>");
@@ -286,7 +297,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     conferirContexto(links(html, "Próxima")[0], base, { pagina: "4" });
     expect(html).not.toContain('data-formulario-na-tela="true"');
     expect(html).not.toContain('href="/cadastros/pessoas/fixture"');
-    expect(html).not.toContain("Abrir cadastro / lançamento");
+    expect(html).not.toContain("Abrir lançamento");
     expect(html).not.toContain('href="/cadastros/governanca');
     expect(mocks.conferencia).not.toHaveBeenCalled();
     expect(mocks.exclusao).not.toHaveBeenCalled();
@@ -355,7 +366,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     const html = renderToStaticMarkup(await OperacaoUnificada({ dominio: "MOVIMENTO", titulo: "Caixa", base: "/caixa", parametros: { registro: chave, painel: "detalhe" } }));
     const detalhe = links(html, "Ver detalhes")[0];
     expect(detalhe.pathname).toBe(`/unificacao/${encodeURIComponent(chave)}`);
-    expect(links(html, "Abrir cadastro / lançamento")[0].pathname).toBe("/cadastros/pessoas/fixture");
+    expect(links(html, "Abrir lançamento")[0].pathname).toBe("/cadastros/pessoas/fixture");
     expect(links(html, "Excluir da plataforma")[0].pathname).toBe("/cadastros/governanca");
     expect(html).not.toContain('data-formulario-na-tela="true"');
     expect(html).not.toContain('data-janela="true"');
@@ -370,7 +381,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     ]) {
       const html = renderToStaticMarkup(await OperacaoUnificada({ titulo: "Consulta", ...opcoes }));
       expect(html).not.toContain('data-janela="true"');
-      expect(html).toContain("Abrir cadastro / lançamento");
+      expect(html).toContain("Abrir lançamento");
     }
     expect(mocks.conferencia).not.toHaveBeenCalled();
     expect(mocks.exclusao).not.toHaveBeenCalled();

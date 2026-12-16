@@ -1,161 +1,66 @@
-import { exigirPaginaAcesso } from "@/lib/acesso/servidor";
-import { AcaoAutorizada } from "@/components/acao-autorizada";
 import Link from "next/link";
-import { Card, Kpi, PageHeader, btnSecundario } from "@/components/ui";
-import { prisma } from "@/lib/db";
-import { perfilAtual } from "@/lib/autorizacao";
-import { filtroGovernanca } from "@/lib/governanca/filtros";
-import {
-  CartaoModulo,
-  NavegacaoCadastros,
-} from "./_components";
+import { exigirPaginaAcesso, acessoAtual } from "@/lib/acesso/servidor";
+import { pode, podeAbrirRota } from "@/lib/acesso/politica";
+import { podeExibirAcao } from "@/components/acao-autorizada";
+import { IconeMenu, type IconeMenuNome } from "@/components/icones-menu";
+import { Card, PageHeader, btnPrimario, btnSecundario } from "@/components/ui";
 
 export const metadata = { title: "Cadastros — Brisa" };
 
 export default async function PaginaCadastros() {
   await exigirPaginaAcesso("/cadastros");
-  const perfil = await perfilAtual();
-  const podeUnificar = perfil === "ADMINISTRADOR" || perfil === "FINANCEIRO";
-  const [pessoasVisiveis, imoveisVisiveis, empreendimentosVisiveis, unidadesVisiveis, locatariosVisiveis, contratosVisiveis] = await Promise.all([filtroGovernanca(prisma, "PESSOA"), filtroGovernanca(prisma, "IMOVEL_LEGADO"), filtroGovernanca(prisma, "EMPREENDIMENTO"), filtroGovernanca(prisma, "UNIDADE"), filtroGovernanca(prisma, "LOCATARIO"), filtroGovernanca(prisma, "CONTRATO")]);
-  const [
-    pessoasLegado,
-    papeisLegado,
-    imoveisLegado,
-    imoveisLegadoDisponiveis,
-    empreendimentos,
-    empreendimentosAtivos,
-    unidades,
-    unidadesAtivas,
-    locatarios,
-    locatariosSemContato,
-    contratosAtivos,
-    unidadesSemContrato,
-  ] = await Promise.all([
-    prisma.pessoa.count({ where: pessoasVisiveis }),
-    prisma.pessoaPapel.count({ where: { pessoa: pessoasVisiveis } }),
-    prisma.imovelLegado.count({ where: imoveisVisiveis }),
-    prisma.imovelLegado.count({ where: { ...imoveisVisiveis, disponivel: true } }),
-    prisma.empreendimento.count({ where: empreendimentosVisiveis }),
-    prisma.empreendimento.count({ where: { ...empreendimentosVisiveis, ativo: true } }),
-    prisma.unidade.count({ where: unidadesVisiveis }),
-    prisma.unidade.count({ where: { ...unidadesVisiveis, ativo: true } }),
-    prisma.locatario.count({ where: locatariosVisiveis }),
-    prisma.locatario.count({ where: { ...locatariosVisiveis, contato: null } }),
-    prisma.contrato.count({ where: { ...contratosVisiveis, status: "ativo" } }),
-    prisma.unidade.count({ where: { ...unidadesVisiveis, contratos: { none: { ...contratosVisiveis, status: { not: "encerrado" } } } } }),
-  ]);
-
+  const acesso = await acessoAtual();
+  const editar = pode(acesso, "cadastros.editar");
+  const sensiveis = pode(acesso, "cadastros.sensiveis");
+  const tipos: {
+    icone: IconeMenuNome;
+    titulo: string;
+    descricao: string;
+    criar: string;
+    lista: string;
+    permitido: boolean;
+  }[] = [
+    { icone: "pessoas", titulo: "Pessoas e empresas", descricao: "Proprietários, fiadores, beneficiários e outros contatos.", criar: "Nova pessoa ou empresa", lista: "/cadastros/pessoas", permitido: editar && sensiveis },
+    { icone: "locatarios", titulo: "Inquilinos", descricao: "Quem aluga o imóvel e recebe as cobranças.", criar: "Novo inquilino", lista: "/cadastros/locatarios", permitido: editar && sensiveis },
+    { icone: "notas-fiscais", titulo: "Fornecedores", descricao: "Prestadores e empresas para selecionar em Contas a pagar.", criar: "Novo fornecedor", lista: "/cadastros/fornecedores", permitido: editar && sensiveis },
+    { icone: "empreendimentos", titulo: "Empreendimentos", descricao: "Prédio, condomínio ou grupo onde ficam os imóveis.", criar: "Novo empreendimento", lista: "/cadastros/empreendimentos", permitido: editar },
+    { icone: "unidades", titulo: "Imóveis", descricao: "Apartamento, casa, sala ou loja de um empreendimento.", criar: "Novo imóvel", lista: "/cadastros/unidades", permitido: editar },
+    { icone: "contratos", titulo: "Contratos", descricao: "Vínculo entre imóvel e inquilino, com datas e valores do aluguel.", criar: "Novo contrato", lista: "/contratos", permitido: pode(acesso, "contratos.editar") && sensiveis },
+  ];
+  const visiveis = tipos.filter(tipo => podeAbrirRota(acesso, tipo.lista));
   return (
     <div>
       <PageHeader
         titulo="Cadastros"
-        descricao="Consulte a base trazida do sistema anterior e os cadastros operacionais que alimentam contratos, cobranças e relatórios."
-        acoes={<>
-          <AcaoAutorizada permissao="governanca.editar" perfis={["ADMINISTRADOR"]}>
-            <Link href="/cadastros/governanca?modo=lixeira" className={btnSecundario}>Lixeira</Link>
-          </AcaoAutorizada>
-          <Link href="/contratos" className={btnSecundario}>Ver contratos</Link>
-        </>}
+        descricao={visiveis.some(tipo => tipo.permitido)
+          ? "Escolha o que deseja cadastrar. Para editar um registro existente, abra a lista correspondente."
+          : "Escolha uma lista para consultar os cadastros disponíveis."}
+        acoes={podeExibirAcao(acesso, { permissao: "governanca.editar", perfis: ["ADMINISTRADOR"] }) && (
+          <Link href="/cadastros/governanca?modo=lixeira" className={btnSecundario}>Lixeira</Link>
+        )}
       />
-
-      <NavegacaoCadastros atual="inicio" />
-      {podeUnificar ? <Card nivel="info" className="mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"><div><h2 className="text-sm font-bold">Cadastros do Widesys e do Brisa</h2><p className="mt-1 max-w-2xl text-xs leading-relaxed text-tinta-suave">Consulte pessoas, imóveis e contratos em um só lugar.</p></div><div className="flex shrink-0 flex-wrap gap-2"><Link href="/cadastros/base-unificada" className={btnSecundario}>Abrir base unificada</Link></div></Card> : null}
-
-      <div className="mb-2 flex items-end justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-tinta">Base consolidada do legado</h2>
-          <p className="mt-0.5 text-[11px] text-tinta-suave">Cadastros preservados com identidade e proveniência da origem.</p>
-        </div>
-        <span className="hidden font-mono text-[9px] uppercase tracking-[0.12em] text-tinta-suave sm:block">origem · Widesys</span>
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <CartaoModulo
-          href="/cadastros/pessoas"
-          icone="pessoas"
-          titulo="Pessoas e empresas"
-          descricao="Consulte todos os perfis sem duplicar quem exerce mais de um papel na operação."
-          total={pessoasLegado}
-          detalhe={`${papeisLegado} vínculos de papel`}
-        />
-        <CartaoModulo
-          href="/cadastros/imoveis-legado"
-          icone="imoveis-legado"
-          titulo="Imóveis do sistema anterior"
-          descricao="Consulte referência, finalidade, situação e proprietários."
-          total={imoveisLegado}
-          detalhe={`${imoveisLegadoDisponiveis} disponíveis na origem`}
-        />
-      </div>
-
-      <div className="mb-2 mt-6">
-        <h2 className="text-sm font-bold text-tinta">Cadastros operacionais</h2>
-        <p className="mt-0.5 text-[11px] text-tinta-suave">Registros usados hoje por contratos, cobranças e relatórios.</p>
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <CartaoModulo
-          href="/cadastros/empreendimentos"
-          icone="empreendimentos"
-          titulo="Empreendimentos"
-          descricao="Organize os prédios e grupos patrimoniais que reúnem seus imóveis."
-          total={empreendimentos}
-          detalhe={`${empreendimentosAtivos} ativos`}
-        />
-        <CartaoModulo
-          href="/cadastros/unidades"
-          icone="unidades"
-          titulo="Imóveis"
-          descricao="Controle identificação, tipo, empreendimento e disponibilidade de cada unidade."
-          total={unidades}
-          detalhe={`${unidadesAtivas} ativos`}
-        />
-        <CartaoModulo
-          href="/cadastros/locatarios"
-          icone="locatarios"
-          titulo="Inquilinos"
-          descricao="Mantenha os dados de pessoas e empresas vinculadas aos contratos."
-          total={locatarios}
-          detalhe={`${locatariosSemContato} sem contato`}
-        />
-      </div>
-
-      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Kpi
-          rotulo="Contratos ativos"
-          valor={contratosAtivos}
-          detalhe="alimentam a geração mensal de cobranças"
-          ajuda="Contratos ativos são a fonte dos lançamentos criados por Gerar devidos do mês em Contas a receber."
-        />
-        <Kpi
-          rotulo="Imóveis sem contrato"
-          valor={unidadesSemContrato}
-          detalhe="sem vínculo ativo ou em acordo"
-          ajuda="Imóveis que não têm nenhum contrato aberto. Um imóvel desativado pode continuar aparecendo aqui porque desativar não apaga o histórico."
-        />
-        <Kpi
-          rotulo="Cadastros incompletos"
-          valor={locatariosSemContato}
-          detalhe="inquilinos ainda sem contato"
-          ajuda="Cadastros sem telefone ou e-mail. Complete esses dados para facilitar cobrança e atendimento."
-        />
-      </div>
-
-      <Card className="mt-5 p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-oliva">
-              Como os dados se conectam
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {visiveis.map(({ icone, titulo, descricao, lista, permitido, criar }) => (
+          <Card key={lista} className="flex min-w-0 flex-col p-5">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-oliva/10 text-oliva-escura">
+                <IconeMenu nome={icone} tamanho={21} />
+              </span>
+              <h2 className="text-base font-bold text-tinta">{titulo}</h2>
             </div>
-            <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-tinta-suave">
-              O empreendimento agrupa os imóveis. Cada contrato conecta um imóvel a um
-              inquilino e define os valores usados nas cobranças mensais. Alterações aqui
-              atualizam as telas operacionais sem duplicar cadastros. Cada registro mantém a identificação da sua origem.
-            </p>
-          </div>
-          <AcaoAutorizada permissao={["contratos.editar", "cadastros.sensiveis"]}><Link href="/contratos/novo" className="shrink-0 text-[12px] font-bold text-oliva-escura hover:underline">
-            Criar contrato →
-          </Link></AcaoAutorizada>
-        </div>
-      </Card>
+            <p className="mb-5 mt-3 text-sm leading-relaxed text-tinta-suave">{descricao}</p>
+            <div className="mt-auto flex flex-wrap items-stretch gap-2 xl:flex-col 2xl:flex-row">
+              {permitido && <Link href={lista === "/contratos" ? "/contratos/novo" : lista + "?novo=1"} className={`${btnPrimario} justify-center`}>+ {criar}</Link>}
+              <Link href={lista} aria-label={"Ver lista de " + titulo.toLowerCase()} className={`${btnSecundario} justify-center`}>Ver lista</Link>
+            </div>
+          </Card>
+        ))}
+      </div>
+      {editar && sensiveis && podeAbrirRota(acesso, "/contratos") && pode(acesso, "contratos.editar") && (
+        <p className="mt-5 text-sm leading-relaxed text-tinta-suave">
+          <strong className="text-tinta">Primeira locação?</strong> Cadastre o empreendimento, o imóvel e o inquilino. Depois, crie o contrato. Se algum deles já existe, use o cadastro disponível.
+        </p>
+      )}
     </div>
   );
 }

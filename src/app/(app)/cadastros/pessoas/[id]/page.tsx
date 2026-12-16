@@ -1,10 +1,15 @@
-import { exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
+import { acessoAtual, exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import Link from "next/link";
+import { pode } from "@/lib/acesso/politica";
+import { prisma } from "@/lib/db";
+import { PAPEIS_CADASTRO } from "@/lib/fornecedores/servico";
+import { FormularioPessoa } from "../formulario";
+import { AvisosCadastro } from "../../_components";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
 import { notFound } from "next/navigation";
-import { Badge, Card, PageHeader, Sigilo, btnSecundario } from "@/components/ui";
+import { Badge, Card, PageHeader, Sigilo, btnPrimario, btnSecundario } from "@/components/ui";
 import { IconeMenu } from "@/components/icones-menu";
-import { obterPessoaWidesys } from "@/lib/consultas/cadastros-widesys";
+import { obterPessoaCadastro } from "@/lib/consultas/cadastros-widesys";
 
 export const metadata = { title: "Detalhe da pessoa — Cadastros — Brisa" };
 
@@ -73,16 +78,26 @@ function CardTitle({ icone, children }: { icone: "pessoas" | "unidades" | "cadas
 }
 
 export default async function PaginaDetalhePessoa({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ editar?: string; ok?: string }>;
 }) {
   await exigirPaginaAcesso("/cadastros/pessoas/[id]");
   await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
   const { id } = await params;
-  const pessoa = await obterPessoaWidesys(id);
+  const pessoa = await obterPessoaCadastro(id);
   if (!pessoa) notFound();
 
+  const sp = await searchParams;
+  const brisa = pessoa.origem === "BRISA";
+  const perfil = pessoa.papeis.find(p => p.papel === "FORNECEDOR" || Object.hasOwn(PAPEIS_CADASTRO, p.papel))?.papel;
+  const podeEditar = brisa && perfil && pode(await acessoAtual(), "cadastros.editar");
+  const caminho = "/cadastros/pessoas/" + encodeURIComponent(id);
+  const edicao = podeEditar && sp.editar === "1" ? await prisma.pessoa.findFirst({
+    where: { id, origem: "BRISA" },
+    select: { cpfCnpj: true },
+  }) : null;
   const endereco = [pessoa.endereco, pessoa.numeroEndereco, pessoa.complementoEndereco]
     .filter(Boolean)
     .join(", ");
@@ -98,16 +113,24 @@ export default async function PaginaDetalhePessoa({
     <div>
       <PageHeader
         titulo={pessoa.nome}
-        descricao="Detalhes cadastrais preservados da origem, organizados para consulta."
+        descricao={brisa ? "Dados de identificação e contato." : "Cadastro importado do Widesys para consulta."}
         acoes={
           <>
           <Link href="/cadastros/pessoas" className={btnSecundario}>
             ← Voltar às pessoas
           </Link>
+          {podeEditar && <Link aria-haspopup="dialog" href={caminho + "?editar=1"} className={btnPrimario}>Editar cadastro</Link>}
           <ExcluirRegistroLink tipo="PESSOA" origemId={id} />
           </>
         }
       />
+
+      <AvisosCadastro ok={sp.ok} />
+      {edicao && perfil && <FormularioPessoa retorno={caminho} pessoa={{
+        id, perfil, nome: pessoa.nome, cpfCnpj: edicao.cpfCnpj,
+        email: pessoa.emails[0]?.email, telefone: pessoa.telefones[0]?.telefone,
+        atualizadoEm: pessoa.atualizadoEm,
+      }} />}
 
       <Card className="mb-5 overflow-hidden">
         <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -117,9 +140,9 @@ export default async function PaginaDetalhePessoa({
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge cor="azul">Widesys</Badge>
-                <Badge cor={pessoa.ativo ? "verde" : "slate"}>{pessoa.ativo ? "Ativo na origem" : "Inativo na origem"}</Badge>
-                <Badge cor={cadastroCompleto ? "verde" : "ambar"}>{cadastroCompleto ? "Cadastro completo" : "Cadastro incompleto"}</Badge>
+                <Badge cor={brisa ? "verde" : "azul"}>{brisa ? "Brisa" : "Widesys"}</Badge>
+                <Badge cor={pessoa.ativo ? "verde" : "slate"}>{pessoa.ativo ? "Ativo" : "Inativo"}</Badge>
+                {!brisa && <Badge cor={cadastroCompleto ? "verde" : "ambar"}>{cadastroCompleto ? "Cadastro completo" : "Cadastro incompleto"}</Badge>}
               </div>
               <p className="mt-2 text-[11px] text-tinta-suave">
                 {rotuloTipo(pessoa.tipoPessoa)} · atualizado no Brisa em {dataHora(pessoa.atualizadoEm)}
@@ -137,13 +160,15 @@ export default async function PaginaDetalhePessoa({
           <CardTitle icone="cadastros">Identificação</CardTitle>
           <dl className="grid px-4 sm:grid-cols-2 sm:gap-x-6 sm:px-5">
             <DataField rotulo="Nome completo / razão social" valor={pessoa.nome} />
-            <DataField rotulo="Nome fantasia / apelido" valor={pessoa.nomeFantasia ?? pessoa.apelido} />
             <DataField rotulo="CPF / CNPJ" valor={pessoa.cpfCnpjMascarado} sigiloso />
+            {!brisa && <>
+            <DataField rotulo="Nome fantasia / apelido" valor={pessoa.nomeFantasia ?? pessoa.apelido} />
             <DataField rotulo="RG / inscrição estadual" valor={pessoa.rgIe} sigiloso />
             <DataField rotulo="Inscrição municipal" valor={pessoa.inscricaoMunicipal} sigiloso />
             <DataField rotulo="Nascimento / abertura" valor={pessoa.nascimentoAbertura} sigiloso />
             <DataField rotulo="Profissão" valor={pessoa.profissao} />
             <DataField rotulo="Estado civil" valor={pessoa.estadoCivil} />
+            </>}
           </dl>
         </Card>
 
@@ -179,7 +204,7 @@ export default async function PaginaDetalhePessoa({
           </div>
         </Card>
 
-        <Card className="overflow-hidden">
+        {!brisa && <><Card className="overflow-hidden">
           <CardTitle icone="unidades">Endereço</CardTitle>
           <dl className="grid px-4 sm:grid-cols-2 sm:gap-x-6 sm:px-5">
             <DataField rotulo="Logradouro" valor={endereco} sigiloso />
@@ -203,7 +228,7 @@ export default async function PaginaDetalhePessoa({
               <DataField rotulo="Website" valor={pessoa.website} />
             </dl>
           </div>
-        </Card>
+        </Card></>}
       </div>
     </div>
   );
