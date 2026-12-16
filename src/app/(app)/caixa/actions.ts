@@ -16,8 +16,7 @@ import { prisma } from "@/lib/db";
 import { parseBRL } from "@/lib/dominio/dinheiro";
 import { dataLancamentoValida, idLancamentoValido, valorLancamento } from "@/lib/dominio/lancamento-manual";
 import { recursoEstaAtivo } from "@/lib/governanca/filtros";
-import { filtroCaixaDespesasRestritas } from "@/lib/despesas/sigilo-caixa";
-import { contemComissaoRestrita } from "@/lib/despesas/sigilo";
+import { filtroCaixaDespesasRestritas, movimentoCaixaRestrito } from "@/lib/despesas/sigilo-caixa";
 
 export type EstadoFormLancamento = { erro: string | null };
 
@@ -93,9 +92,9 @@ async function salvarLancamentoInterno(formData: FormData, acesso: Awaited<Retur
 
   const descricao = texto(formData, "descricao");
   if (manual && (!descricao || descricao.length > 500)) return { erro: "Informe a descrição com até 500 caracteres." };
-  if (manual && acesso.perfil !== "ADMINISTRADOR" && contemComissaoRestrita([descricao, categoria])) return { erro: "Este lançamento está restrito ao administrador." };
   const cliente = tipo === "RECEB_DINHEIRO" ? texto(formData, "cliente") : null;
   const local = tipo === "RECEB_DINHEIRO" ? texto(formData, "local") : null;
+  if (acesso.perfil !== "ADMINISTRADOR" && movimentoCaixaRestrito({ descricao, categoria, cliente, local, caixaOrigem: null })) return { erro: "Este lançamento está restrito ao administrador." };
 
   const dados = {
     mesReferencia,
@@ -114,12 +113,12 @@ async function salvarLancamentoInterno(formData: FormData, acesso: Awaited<Retur
     const identidade = manual ? { id, criadoManualBrisa: true, despesaDocumento: { is: null }, recebimentoManualId: null } : { id };
     const where = { AND: [identidade, sigilo] };
     const existente = await prisma.lancamentoCaixa.findFirst({
-      where, select: { id: true, descricao: true, categoria: true, criadoManualBrisa: true, recebimentoManualId: true, despesaDocumento: { select: { criadoManualBrisa: true } }, recebimentoWidesysLocal: { select: { id: true } }, baixaContaReceberContratoLegado: { select: { id: true } } },
+      where, select: { id: true, descricao: true, categoria: true, cliente: true, local: true, caixaOrigem: true, criadoManualBrisa: true, recebimentoManualId: true, despesaDocumento: { select: { criadoManualBrisa: true } }, recebimentoWidesysLocal: { select: { id: true } }, baixaContaReceberContratoLegado: { select: { id: true } } },
     });
     if (!existente) return { erro: "Lançamento não encontrado — pode ter sido excluído." };
     if (existente.recebimentoManualId || existente.despesaDocumento?.criadoManualBrisa || existente.recebimentoWidesysLocal || existente.baixaContaReceberContratoLegado) return { erro: "Consulte a conta vinculada para tratar este movimento." };
     if (!manual && existente.criadoManualBrisa) return { erro: "Abra o movimento na lista para fazer a alteração." };
-    if (manual && acesso.perfil !== "ADMINISTRADOR" && contemComissaoRestrita([existente.descricao, existente.categoria])) return { erro: "Este lançamento está restrito ao administrador." };
+    if (acesso.perfil !== "ADMINISTRADOR" && movimentoCaixaRestrito(existente)) return { erro: "Este lançamento está restrito ao administrador." };
     // A mesma condição no UPDATE impede corrida com uma nota que acaba de
     // tornar seu pagamento reservado, sem carregar seus dados para o cliente.
     const resultado = await prisma.lancamentoCaixa.updateMany({ where: { ...where, recebimentoWidesysLocal: { is: null }, baixaContaReceberContratoLegado: { is: null } }, data: dados });
@@ -146,6 +145,10 @@ export async function excluirLancamento(formData: FormData): Promise<void> {
   const acesso = await exigirPermissaoAcesso("governanca.editar", { global: true });
   const id = texto(formData, "id");
   if (!id) return;
-  if (!await prisma.lancamentoCaixa.findFirst({ where: { AND: [{ id }, filtroCaixaDespesasRestritas(acesso.perfil)], recebimentoWidesysLocal: { is: null } }, select: { id: true } })) return;
+  const movimento = await prisma.lancamentoCaixa.findFirst({
+    where: { AND: [{ id }, filtroCaixaDespesasRestritas(acesso.perfil)], recebimentoWidesysLocal: { is: null } },
+    select: { descricao: true, categoria: true, cliente: true, local: true, caixaOrigem: true },
+  });
+  if (!movimento || (acesso.perfil !== "ADMINISTRADOR" && movimentoCaixaRestrito(movimento))) return;
   redirect(`/cadastros/governanca?${new URLSearchParams({ tipo: "CAIXA", origemId: id })}`);
 }

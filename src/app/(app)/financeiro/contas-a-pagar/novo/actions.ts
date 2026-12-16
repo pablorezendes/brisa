@@ -13,6 +13,9 @@ const ROTA = "/financeiro/contas-a-pagar";
 
 export async function salvarDespesaManual(requestId: string, _estado: { erro?: string }, form: FormData): Promise<{ erro?: string }> {
   await exigirPermissaoAcesso("despesas.editar", { global: true });
+  await exigirPermissaoAcesso("despesas.ver", { global: true });
+  await exigirPermissaoAcesso("financeiro.ver", { global: true });
+  await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
   const acesso = await acessoAtual();
   const total = valorLancamento(campoLancamento(form, "valor"));
   const vencimento = campoLancamento(form, "vencimento");

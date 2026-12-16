@@ -35,6 +35,28 @@ beforeEach(() => {
 });
 
 describe("sigilo de documentos com comissão na DAL unificada", () => {
+  it("filtra campos de comissão antes da busca e da leitura de detalhes, preservando os demais dados do contrato", async () => {
+    const contrato = linha("WIDESYS:CONTRATO:x", { dominio: "CONTRATO", origem: "WIDESYS", campos: {
+      administracao: { rotulo: "Administração", valor: 8675309, tipo: "dinheiro" },
+      taxa: { rotulo: "Taxa", valor: 998877 }, composicao: { rotulo: "Composição", valor: "EXCLUSIVO" },
+      aluguel: { rotulo: "Aluguel", valor: 50000 },
+    } });
+    mocks.operacao.mockResolvedValue(fotografia([contrato]));
+    expect((await listarUnificados({ q: "8675309" })).total).toBe(0);
+    const detalhe = await detalheUnificado(contrato.chave);
+    expect(detalhe?.registro.campos).toEqual({ aluguel: contrato.campos.aluguel });
+    expect(detalhe?.fontes[0].campos).toEqual({ aluguel: contrato.campos.aluguel });
+    mocks.perfil.mockResolvedValue("ADMINISTRADOR");
+    expect((await detalheUnificado(contrato.chave))?.registro.campos).toEqual(contrato.campos);
+  });
+  it("aplica o sigilo do título às baixas e ao caixa mesmo sem marca própria", async () => {
+    const caixa = linha("BRISA:MOVIMENTO:x", { dominio: "MOVIMENTO", tituloChave: privada.chave, natureza: "SAIDA" });
+    const baixa = linha("WIDESYS:BAIXA_PAGAR:x", { dominio: "BAIXA_PAGAR", tituloChave: privada.chave });
+    mocks.operacao.mockResolvedValue(fotografia([caixa, baixa, privada]));
+    expect((await listarUnificados()).total).toBe(0);
+    expect(await detalheUnificado(baixa.chave)).toBeNull();
+    expect(await detalheUnificado(caixa.chave)).toBeNull();
+  });
   it("retira notas restritas antes de totalizar, paginar e retornar candidatos", async () => {
     const resultado = await listarTitulosFinanceiros({ dominio: "PAGAR", porPagina: 1 });
     expect(resultado.total).toBe(2); expect(resultado.paginas).toBe(2);

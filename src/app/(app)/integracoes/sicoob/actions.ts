@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { ClienteSicoob } from "@/lib/integracoes/sicoob/cliente";
 import { carregarConfiguracaoSicoob, ErroConfiguracaoSicoob } from "@/lib/integracoes/sicoob/configuracao";
 import {
+  chaveSicoobConfigurada,
   clientIdPainelValido,
   lerCredenciaisPainelSicoob,
   LIMITE_CERTIFICADO_SICOOB,
@@ -41,6 +42,9 @@ export async function enviarCertificadoSicoob(
   }
 
   const env = process.env;
+  if (!chaveSicoobConfigurada(env)) {
+    return { erro: "A proteção do certificado precisa ser configurada no servidor antes do envio ao banco." };
+  }
   let atuais: CredenciaisPainelSicoob | null = null;
   try {
     atuais = lerCredenciaisPainelSicoob(env);

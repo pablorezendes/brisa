@@ -28,17 +28,44 @@ app** (`/login`) — sessão assinada em cookie httpOnly.
 ```bash
 cd /srv/stack/acamargo
 git clone https://github.com/pablorezendes/brisa.git .
+umask 077
 mkdir -p dados data
+chmod 700 dados data
 
-# segredo de assinatura das sessões de login (obrigatório)
-printf "AUTH_SECRET=%s\n" "$(openssl rand -hex 32)" > .env
+# Apenas na instalação inicial. Preserve as chaves se já existir um .env.
+if [ ! -e .env ]; then
+  printf 'AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
+  printf 'SICOOB_CREDENCIAIS_CHAVE=%s\n' "$(openssl rand -hex 32)" >> .env
+  printf 'BRISA_CODIGO_INICIAL=%s\n' "$(openssl rand -hex 32)" >> .env
+fi
 chmod 600 .env
 ```
 
-> A autenticação agora é do próprio app: a primeira visita a
-> https://brisa.tescod.com abre a tela de **Primeiro acesso**, onde
-> você cria o usuário administrador. Usuários adicionais / redefinir senha:
-> `docker compose exec brisa npm run usuario -- "Nome" login "senha"`.
+Na primeira visita a https://brisa.tescod.com, informe em **Primeiro acesso**
+o código de instalação de uso restrito ao responsável. Consulte o valor de
+`BRISA_CODIGO_INICIAL` em terminal privado, sem compartilhar a tela.
+Remova essa linha do arquivo após criar o administrador e recrie o serviço.
+Instalações com usuários existentes dispensam o código. Gerencie as demais
+contas pelo menu **Usuários e permissões**.
+
+### Atualizações de segurança
+
+- Guarde o backup consistente do SQLite, os arquivos de suporte e as chaves de
+  recuperação em local privado. Teste a restauração em uma cópia sem rede.
+- Em uma instalação existente, antes de enviar um certificado pelo painel,
+  adicione uma única `SICOOB_CREDENCIAIS_CHAVE` gerada por `openssl rand -hex 32`
+  ao ambiente protegido e recrie o contêiner. Confira as orientações de
+  compatibilidade do certificado abaixo antes de trocar `AUTH_SECRET`.
+- Use uma única definição de `AUTH_SECRET`. A troca exige novo login. Ao sair
+  da conta, o usuário encerra as sessões abertas nos outros dispositivos.
+- Rode `npm ci`, `npm audit`, `npm test` e `npm run build` antes de publicar.
+  As versões de dependências indiretas fixadas em `overrides` precisam ser
+  reavaliadas nas atualizações de Prisma e ExcelJS. Teste a leitura de
+  planilhas e a criação do cliente Prisma a cada mudança.
+- O limite de login é local ao processo. Em caso de múltiplas réplicas,
+  adote também limitação compartilhada no proxy. Preserve o host e o protocolo
+  públicos por trás do Traefik e defina `APP_PUBLIC_URL` com a origem HTTPS
+  usada pelos navegadores.
 
 ## 2) Enviar o dataset (fora do git — contém dados reais)
 
@@ -530,8 +557,13 @@ OAuth no servidor. Uma instalação sem Client ID solicita o identificador
 do aplicativo no primeiro cadastro.
 
 O certificado enviado e a senha ficam cifrados em
-`dados/sicoob/credenciais-v1.enc`. Preserve o arquivo junto com o volume de
-dados e mantenha o `AUTH_SECRET` correspondente na recuperação do ambiente.
+`dados/sicoob/credenciais-v1.enc`. Novas gravações usam exclusivamente
+`SICOOB_CREDENCIAIS_CHAVE`, independente da assinatura de sessões.
+Guarde essa chave em cofre separado do backup. Arquivos antigos continuam
+dependendo do `AUTH_SECRET` original até serem salvos novamente. Caso haja um
+certificado anterior, reenvie-o e valide o acesso pelo painel com a nova
+proteção antes de substituir a chave de sessão. Preserve a chave original
+em cofre enquanto houver backups antigos que dependam dela.
 As opções abaixo descrevem instalações que configuram o certificado pelo
 ambiente do servidor.
 

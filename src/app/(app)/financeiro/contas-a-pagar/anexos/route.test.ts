@@ -25,6 +25,8 @@ describe("rota privada dos anexos", () => {
     expect(resposta.headers.get("Cache-Control")).toContain("no-store");
     expect(resposta.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(resposta.headers.get("Content-Security-Policy")).toContain("sandbox");
+    expect(resposta.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    expect(resposta.headers.get("Referrer-Policy")).toBe("no-referrer");
   });
 
   it("erro de acesso não revela existência nem detalhe do documento", async () => {
@@ -41,11 +43,53 @@ describe("rota privada dos anexos", () => {
     expect(salvarAnexoDespesa).not.toHaveBeenCalled();
   });
 
+  it.each(["same-site", "cross-site"])("solicitação de outro site (%s) não acessa arquivos nem metadados", async site => {
+    const headers = { "sec-fetch-site": site, origin: origem };
+    expect((await GET(new Request(url + "?id=arquivo", { headers }))).status).toBe(403);
+    expect((await GET(new Request(url + "?despesaId=nota", { headers }))).status).toBe(403);
+    expect((await POST(new Request(url, { method: "POST", headers, body: new FormData() }))).status).toBe(403);
+    expect(lerAnexoDespesa).not.toHaveBeenCalled();
+    expect(listarAnexosDespesa).not.toHaveBeenCalled();
+    expect(salvarAnexoDespesa).not.toHaveBeenCalled();
+  });
+
+  it.each(["https://publico.example.test", "endereço inválido"])("a URL da requisição não substitui a origem configurada (%s)", async publica => {
+    vi.stubEnv("APP_PUBLIC_URL", publica);
+    const resposta = await POST(new Request(url, { method: "POST", headers: { origin: origem }, body: new FormData() }));
+    expect(resposta.status).toBe(403);
+    expect(salvarAnexoDespesa).not.toHaveBeenCalled();
+  });
+
   it("limite do cabeçalho e limite real do stream impedem uploads grandes", async () => {
     const cabeçalho = await POST(new Request(url, { method: "POST", headers: { origin: origem, "Content-Length": String(LIMITE_ANEXO_DESPESA + 65537) }, body: "pequeno" }));
     expect(cabeçalho.status).toBe(413);
-    const real = await POST(new Request(url, { method: "POST", headers: { origin: origem, "Content-Length": "1" }, body: new Uint8Array(LIMITE_ANEXO_DESPESA + 65537) }));
+    const real = await POST(new Request(url, { method: "POST", headers: { origin: origem, "Content-Length": "1", "Content-Type": "multipart/form-data; boundary=abc" }, body: new Uint8Array(LIMITE_ANEXO_DESPESA + 65537) }));
     expect(real.status).toBe(413);
+    expect(salvarAnexoDespesa).not.toHaveBeenCalled();
+  });
+
+  it("valida o tamanho do arquivo sem descontar do limite a margem reservada ao formulário", async () => {
+    const form = new FormData();
+    form.set("despesaId", "nota");
+    form.set("arquivo", new File([new Uint8Array(LIMITE_ANEXO_DESPESA + 1)], "nota.pdf", { type: "application/pdf" }));
+    const resposta = await POST(new Request(url, { method: "POST", headers: { origin: origem }, body: form }));
+    expect(resposta.status).toBe(413);
+    expect(salvarAnexoDespesa).not.toHaveBeenCalled();
+  });
+
+  it.each(["despesaId", "arquivo", "inesperado"])("recusa campo duplicado ou inesperado (%s)", async campo => {
+    const form = new FormData();
+    form.set("despesaId", "nota");
+    form.set("arquivo", new File(["%PDF-1.7"], "nota.pdf", { type: "application/pdf" }));
+    form.append(campo, "outro");
+    const resposta = await POST(new Request(url, { method: "POST", headers: { origin: origem }, body: form }));
+    expect(resposta.status).toBe(400);
+    expect(salvarAnexoDespesa).not.toHaveBeenCalled();
+  });
+
+  it("recusa requisições de upload fora do formato multipart", async () => {
+    const resposta = await POST(new Request(url, { method: "POST", headers: { origin: origem }, body: "arquivo" }));
+    expect(resposta.status).toBe(415);
     expect(salvarAnexoDespesa).not.toHaveBeenCalled();
   });
 

@@ -9,7 +9,19 @@ import { operacaoNaRequisicao } from "./operacao-na-requisicao";
 import { dataOperacionalUnificada, mesOperacionalUnificado } from "../unificacao/periodo";
 import { correspondeOrigem, resumirOrganizacaoFinanceira } from "../unificacao/origens";
 import { apresentarClassificacaoDespesa, carregarClassificacoesApresentacao } from "../despesas/classificacao-apresentacao";
-import { DOMINIOS_UNIFICACAO, type FiltrosUnificacao, type LinhaUnificada, type ListaUnificada } from "../unificacao/tipos";
+import { DOMINIOS_UNIFICACAO, type FiltrosUnificacao, type FonteUnificacao, type LinhaUnificada, type ListaUnificada } from "../unificacao/tipos";
+
+// O filtro precisa preceder a busca, que também consulta os valores dos campos.
+// Não modifique a fotografia reutilizada nos cálculos da operação.
+function semCamposComissao<T extends FonteUnificacao>(registro: T): T {
+  const campos = registro.campos;
+  if (!campos.taxa && !campos.administracao && !campos.composicao) return registro;
+  const publicos = { ...campos };
+  delete publicos.taxa;
+  delete publicos.administracao;
+  delete publicos.composicao;
+  return { ...registro, campos: publicos };
+}
 
 const ler = cache(async (dominio?: "RECEBER" | "PAGAR") => {
   await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
@@ -19,11 +31,11 @@ const ler = cache(async (dominio?: "RECEBER" | "PAGAR") => {
   if (perfilPodeVerComissoes(perfil)) return { ...operacao, perfil };
   // Uma nota com parcela restrita não pode revelar seu total por outra tela,
   // pelos candidatos de duplicidade ou pela fonte associada a outro título.
-  const chavesRestritas = new Set(operacao.fontes.filter(f => f.restrito).map(f => f.chave));
+  const chavesRestritas = new Set(operacao.fontes.filter(f => f.restrito || parametroReservado(f)).map(f => f.chave));
   const dependentes = new Map<string, string[]>();
   for (const linha of operacao.linhas) {
-    if (linha.restrito) chavesRestritas.add(linha.chave);
-    for (const fonte of linha.fontes) {
+    if (linha.restrito || parametroReservado(linha)) chavesRestritas.add(linha.chave);
+    for (const fonte of linha.tituloChave ? [...linha.fontes, linha.tituloChave] : linha.fontes) {
       const vinculadas = dependentes.get(fonte) ?? [];
       vinculadas.push(linha.chave); dependentes.set(fonte, vinculadas);
     }
@@ -37,12 +49,12 @@ const ler = cache(async (dominio?: "RECEBER" | "PAGAR") => {
     }
   }
   return { ...operacao, perfil,
-    fontes: operacao.fontes.filter(f => !chavesRestritas.has(f.chave)),
-    linhas: operacao.linhas.filter(l => !chavesRestritas.has(l.chave)).map(l => ({ ...l, candidatos: l.candidatos.filter(c => !chavesRestritas.has(c.chave)) })),
+    fontes: operacao.fontes.filter(f => !chavesRestritas.has(f.chave)).map(semCamposComissao),
+    linhas: operacao.linhas.filter(l => !chavesRestritas.has(l.chave)).map(l => ({ ...semCamposComissao(l), candidatos: l.candidatos.filter(c => !chavesRestritas.has(c.chave)) })),
   };
 });
 
-const parametroReservado = (linha: LinhaUnificada) =>
+const parametroReservado = (linha: FonteUnificacao) =>
   linha.dominio === "PARAMETRO" &&
   /COMISS|TAXA.{0,20}ADMINISTR/.test(normalizar(`${linha.titulo} ${linha.descricao}`));
 
@@ -69,7 +81,7 @@ async function apresentarClassificacaoLista(lista: ListaUnificada, perfil: strin
   return classificacoes.size ? { ...lista, itens: lista.itens.map(item => apresentarClassificacaoDespesa(item, classificacoes)) } : lista;
 }
 
-function filtrarLista({ linhas, decisoes, perfil }: Awaited<ReturnType<typeof ler>>, filtros: FiltrosUnificacao): ListaUnificada {
+function filtrarLista({ linhas, decisoes }: Awaited<ReturnType<typeof ler>>, filtros: FiltrosUnificacao): ListaUnificada {
   const hoje = hojeUnificacao();
   const q = normalizar(filtros.q?.slice(0,120));
   const dominio = DOMINIOS_UNIFICACAO.find(d => d === filtros.dominio);
@@ -77,7 +89,6 @@ function filtrarLista({ linhas, decisoes, perfil }: Awaited<ReturnType<typeof le
   const de = /^\d{4}-\d{2}-\d{2}$/.test(filtros.de ?? "") ? filtros.de : null;
   const ate = /^\d{4}-\d{2}-\d{2}$/.test(filtros.ate ?? "") ? filtros.ate : null;
   const universo = linhas.filter(l => {
-    if (!perfilPodeVerComissoes(perfil) && parametroReservado(l)) return false;
     if (dominio && l.dominio !== dominio) return false;
     if (!correspondeOrigem(l, filtros.origem)) return false;
     if (q && !normalizar(`${l.titulo} ${l.descricao} ${Object.values(l.campos).filter(c => l.origem !== "BRISA" || c.tipo !== "dinheiro").map(c => c.valor).join(" ")}`).includes(q)) return false;
@@ -126,10 +137,10 @@ export async function detalheUnificado(chave: string, buscaDestino?: string) {
   const { linhas, fontes, perfil } = await ler();
   const encontrado = linhas.find(l => l.chave === chave);
   const registro = encontrado && { ...encontrado, vencido: venceu(encontrado, hojeUnificacao()) };
-  if (!registro || (!perfilPodeVerComissoes(perfil) && parametroReservado(registro))) return null;
+  if (!registro) return null;
   const chaves = new Set(registro.candidatos.map(c => c.chave));
   const busca = normalizar(buscaDestino?.slice(0,120));
-  const candidatos = linhas.filter(l => l.chave !== chave && l.dominio === registro.dominio && l.estado === "ATIVO" && (perfilPodeVerComissoes(perfil) || !parametroReservado(l)) && (!busca ? chaves.has(l.chave) : normalizar(`${l.titulo} ${l.descricao}`).includes(busca))).slice(0,100);
+  const candidatos = linhas.filter(l => l.chave !== chave && l.dominio === registro.dominio && l.estado === "ATIVO" && (!busca ? chaves.has(l.chave) : normalizar(`${l.titulo} ${l.descricao}`).includes(busca))).slice(0,100);
   const historico = await prisma.unificacaoDecisao.findMany({ where: { registroChave: chave }, orderBy: { criadoEm: "desc" }, take: 30, select: { acao: true, justificativa: true, criadoEm: true } });
   const chavesFonte = new Set(registro.fontes);
   const associadas = fontes.filter(f => chavesFonte.has(f.chave));

@@ -137,13 +137,19 @@ async function carregarFonte(tx: Tx, origemChave: string) {
 }
 
 type DocumentoSigilo = Prisma.DespesaDocumentoGetPayload<{ select: typeof selectDocumento }>;
+const textosDaDespesa = (documento: DocumentoSigilo | null) => [
+  documento?.descricao, documento?.categoriaRotulo, documento?.pagamentoObservacao,
+  ...(documento?.anexos.map(a => a.nomeOriginal) ?? []),
+  ...(documento?.rateios.flatMap(r => [r.descricao, r.categoria]) ?? []),
+];
+
 /** Executada somente para uma exceção solicitada ou para oferecer a ação ao
  * administrador. A simples abertura/salvamento preserva a proteção gravada. */
 async function avaliarCorrecaoHonorarios(tx: Tx, documento: DocumentoSigilo, categoria: { restrita: boolean } | null | undefined, textosFonte: Array<string | null | undefined>) {
   if (!documento.restrita) return "Esta despesa já segue o acesso normal do financeiro.";
   if (!categoria || categoria.restrita) return "Para corrigir um sigilo indevido de honorários, primeiro ajuste a categoria em Gerenciar categorias. Depois reabra esta despesa e confira seu acesso individualmente.";
   if (!descricaoHonorariosProfissionais(documento.descricao)) return "A correção de acesso exige uma descrição de honorários contábeis ou advocatícios. Outras despesas reservadas permanecem protegidas.";
-  if (comissaoRestrita([documento.categoriaRotulo, documento.descricao, documento.pagamentoObservacao, ...documento.rateios.flatMap(r => [r.categoria, r.descricao]), ...documento.anexos.map(anexo => anexo.nomeOriginal), ...textosFonte])) return "Há informação de comissão nesta despesa. O acesso permanece restrito ao administrador.";
+  if (comissaoRestrita([...textosDaDespesa(documento), ...textosFonte])) return "Há informação de comissão nesta despesa. O acesso permanece restrito ao administrador.";
   const [eventos, pagamento] = await Promise.all([
     tx.despesaEvento.findMany({ where: { despesaId: documento.id }, select: { antes: true, depois: true } }),
     documento.lancamentoCaixaId ? tx.lancamentoCaixa.findUnique({ where: { id: documento.lancamentoCaixaId }, select: { categoria: true, descricao: true } }) : null,
@@ -165,16 +171,16 @@ export async function obterEditorDespesa(db: PrismaClient, selecao: { id?: strin
     if (documento) await exigirAtivo(tx, "TITULO", origem ?? `BRISA:PAGAR:${documento.id}`);
     const fonte = origem ? await carregarFonte(tx, origem) : null;
     const catalogo = await carregarCatalogoDespesas(tx);
-    if (!pode(politica, "comissoes.ver") && (documento?.restrita || fonte?.baixaRestrita || catalogo.find(categoria => categoria.codigo === documento?.categoriaCodigo)?.restrita || comissaoRestrita([
-      documento?.descricao,
-      ...(documento?.rateios.flatMap(r => [r.descricao, r.categoria]) ?? []), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo,
-    ]) || (origem && await despesaRestritaPorVinculo(tx, origem)))) throw new ErroDespesa("COMISSAO_RESTRITA", "Esta despesa está restrita ao administrador pela categoria, pelo conteúdo ou pela proteção já registrada.");
+    const conteudoRestrito = comissaoRestrita([...textosDaDespesa(documento), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]);
+    if (!pode(politica, "comissoes.ver") && (documento?.restrita || fonte?.baixaRestrita || catalogo.find(categoria => categoria.codigo === documento?.categoriaCodigo)?.restrita
+      || conteudoRestrito || (origem && await despesaRestritaPorVinculo(tx, origem)))) throw new ErroDespesa("COMISSAO_RESTRITA", "Esta despesa está restrita ao administrador pela categoria, pelo conteúdo ou pela proteção já registrada.");
     const fornecedor = fonte?.pessoaLegadoId ? await tx.pessoa.findUnique({ where: { origem_legadoId: { origem: fonte.origem, legadoId: fonte.pessoaLegadoId } }, select: { nome: true, cpfCnpj: true } }) : null;
     const bloqueados = await tx.recursoGovernado.findMany({ where: { tipo: { in: ["EMPREENDIMENTO", "UNIDADE", "CONTA"] }, status: { not: "ATIVO" } }, select: { tipo: true, origemId: true } });
     const excluidos = (tipo: string) => bloqueados.filter(b => b.tipo === tipo).map(b => b.origemId);
+    const permitePagamento = pode(politica, "despesas.editar") && pode(politica, "caixa.editar") && !origem && !documento?.lancamentoCaixaId;
     const [empreendimentos, contas, lancamento] = await Promise.all([
       tx.empreendimento.findMany({ where: { ativo: true, id: { notIn: excluidos("EMPREENDIMENTO") } }, select: { id: true, nome: true, unidades: { where: { ativo: true, id: { notIn: excluidos("UNIDADE") } }, select: { id: true, identificacao: true }, orderBy: { identificacao: "asc" } } }, orderBy: { nome: "asc" } }),
-      tx.contaBancaria.findMany({ where: { ativa: true, id: { notIn: excluidos("CONTA") } }, select: { id: true, apelido: true }, orderBy: { apelido: "asc" } }),
+      permitePagamento && pode(politica, "contas.ver") ? tx.contaBancaria.findMany({ where: { ativa: true, id: { notIn: excluidos("CONTA") } }, select: { id: true, apelido: true }, orderBy: { apelido: "asc" } }) : [],
       documento?.lancamentoCaixaId ? tx.lancamentoCaixa.findUnique({ where: { id: documento.lancamentoCaixaId }, select: selectCaixa }) : null,
     ]);
     const caixaEstado = lancamento ? await tx.recursoGovernado.findUnique({ where: { tipo_origemId: { tipo: "CAIXA", origemId: lancamento.id } }, select: { status: true } }) : null;
@@ -183,7 +189,7 @@ export async function obterEditorDespesa(db: PrismaClient, selecao: { id?: strin
     const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
     const categoriaSugerida = catalogo.find(categoria => categoria.codigo === categoriaWidesys(fonte?.planoContaLegadoId)?.codigo && categoria.ativa);
     const categoriaAtual = catalogo.find(categoria => categoria.codigo === documento?.categoriaCodigo) ?? categoriaSugerida;
-    const restrita = !!documento?.restrita || !!fonte?.baixaRestrita || !!categoriaAtual?.restrita || comissaoRestrita([documento?.descricao, ...(documento?.rateios.flatMap(r => [r.categoria, r.descricao]) ?? []), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]);
+    const restrita = !!documento?.restrita || !!fonte?.baixaRestrita || !!categoriaAtual?.restrita || conteudoRestrito;
     const motivoSigilo = fonte?.baixaRestrita ? "O pagamento vinculado ao caixa é restrito ao administrador."
       : documento?.restrita && politica.perfil === "ADMINISTRADOR" ? await avaliarCorrecaoHonorarios(tx, documento, categoriaAtual, [fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]) : "Esta despesa segue a regra de acesso da categoria e do seu conteúdo.";
     return {
@@ -208,7 +214,7 @@ export async function obterEditorDespesa(db: PrismaClient, selecao: { id?: strin
       pagamento: fonte ? { origem: "WIDESYS", valor: fonte.valorPago ?? 0, data: fonte.pagamento, lancamentoCaixaId: null, situacao: fonte.situacaoNormalizada, ativo: true }
         : lancamento ? { origem: "CAIXA", valor: lancamento.valor, data: lancamento.data, lancamentoCaixaId: lancamento.id, situacao: caixaAtivo ? "PAGO" : "REVISAR", ativo: caixaAtivo }
         : { origem: "NENHUM", valor: 0, data: null, lancamentoCaixaId: null, situacao: "EM_ABERTO", ativo: true },
-      empreendimentos, contas, permitePagamento: pode(politica, "despesas.editar") && pode(politica, "caixa.editar") && !origem && !documento?.lancamentoCaixaId,
+      empreendimentos, contas, permitePagamento,
       categorias: catalogo.filter(categoria => (categoria.ativa || categoria.codigo === documento?.categoriaCodigo) && (!categoria.restrita || pode(politica, "comissoes.ver"))),
       gerenciaCategorias: politica.perfil === "ADMINISTRADOR",
       sigilo: { restrita, podeCorrigirHonorarios: !!documento?.restrita && politica.perfil === "ADMINISTRADOR" && motivoSigilo === null,
@@ -293,13 +299,13 @@ export async function salvarDespesa(db: PrismaClient, input: SalvarDespesaEntrad
         if (impedimento || comissaoRestrita([categoriaRotulo, validado.campos.descricao, ...validado.rateios.flatMap(r => [r.categoria, r.descricao])]) || input.pagamento.modo !== "MANTER") throw new ErroDespesa("SIGILO_NAO_CORRIGIVEL", impedimento ?? "Corrija o acesso sem incluir informação de comissão nem alterar o pagamento nesta operação.");
       }
       const restrita = (!input.corrigirSigiloHonorarios && !!atual?.restrita) || !!fonte?.baixaRestrita || !!categoriaSelecionada?.restrita || comissaoRestrita([
-        validado.campos.descricao, atual?.descricao,
+        validado.campos.descricao, ...textosDaDespesa(atual), categoriaRotulo,
+        input.pagamento.modo === "REGISTRAR" ? input.pagamento.observacao : null,
         input.pagamento.modo === "REGISTRAR" && !validado.campos.categoriaCodigo ? input.pagamento.categoria : null,
         ...validado.rateios.flatMap(r => [r.descricao, r.categoria]), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo,
       ]);
-      if (!pode(politica, "comissoes.ver") && (atual?.restrita || restrita || comissaoRestrita([
-        ...validado.rateios.flatMap(r => [r.descricao, r.categoria]), ...(atual?.rateios.flatMap(r => [r.descricao, r.categoria]) ?? []), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo,
-      ]) || (validado.origemChave && await despesaRestritaPorVinculo(tx, validado.origemChave)))) throw new ErroDespesa("COMISSAO_RESTRITA", "Somente o administrador pode consultar ou alterar esta despesa restrita.");
+      if (!pode(politica, "comissoes.ver") && (atual?.restrita || restrita || catalogo.some(c => c.codigo === atual?.categoriaCodigo && c.restrita)
+        || (validado.origemChave && await despesaRestritaPorVinculo(tx, validado.origemChave)))) throw new ErroDespesa("COMISSAO_RESTRITA", "Somente o administrador pode consultar ou alterar esta despesa restrita.");
       if (fonte) {
         if (input.origemHash !== fonte.snapshotHash || (atual && atual.origemHash !== fonte.snapshotHash && !input.confirmarFonteAlterada)) throw new ErroDespesa("FONTE_ALTERADA", "A origem Widesys mudou. Reabra e confira o rateio antes de confirmar a nova versão.");
         if (input.pagamento.modo !== "MANTER" || input.total !== fonte.valorDevido) throw new ErroDespesa("FONTE_PROTEGIDA", "O rateio não altera o valor do título. Para dar baixa, use Registrar pagamento em Contas a pagar.");
@@ -339,6 +345,7 @@ export async function salvarDespesa(db: PrismaClient, input: SalvarDespesaEntrad
         if (!["PIX", "TRANSFERENCIA", "DINHEIRO", "BOLETO", "CARTAO_CREDITO", "CARTAO_DEBITO"].includes(pagamentoVia!)) throw new ErroDespesa("VIA_INVALIDA", "Escolha a forma de pagamento.");
         pagamentoObservacao = texto(p.observacao, "a observação do pagamento", 500);
         if (contaBancariaId) {
+          if (!pode(politica, "contas.ver")) throw new ErroDespesa("SEM_PERMISSAO", "Você não tem permissão para selecionar uma conta bancária.");
           const conta = await tx.contaBancaria.findUnique({ where: { id: contaBancariaId }, select: { ativa: true } });
           if (!conta?.ativa) throw new ErroDespesa("CONTA_INVALIDA", "Escolha uma conta bancária ativa.");
           await exigirAtivo(tx, "CONTA", contaBancariaId);

@@ -525,7 +525,7 @@ export default function AppShell({
               </div>
             </div>
             <form action={sair}>
-              <button type="submit" title="Sair do sistema" aria-label="Sair do sistema" className="flex h-8 w-8 items-center justify-center rounded-lg text-[#829799] transition-colors hover:bg-white/10 hover:text-white">
+              <button type="submit" title="Sair em todos os dispositivos" aria-label="Sair em todos os dispositivos" className="flex h-8 w-8 items-center justify-center rounded-lg text-[#829799] transition-colors hover:bg-white/10 hover:text-white">
                 <IconeMenu nome="sair" className="h-4 w-4" />
               </button>
             </form>

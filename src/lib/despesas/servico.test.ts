@@ -57,6 +57,19 @@ function administrativa(extra: Partial<SalvarDespesaEntrada> = {}) {
 }
 
 describe("despesas administrativas simplificadas", () => {
+  it("não permite selecionar conta bancária com a consulta de contas revogada", async () => {
+    await db.usuario.update({ where: { id: "fin" }, data: {
+      permissoesExtras: '["despesas.editar","caixa.editar"]', permissoesNegadas: '["contas.ver"]',
+    } });
+    const fin = { id: "fin" };
+    expect((await obterEditorDespesa(db, {}, fin)).contas).toEqual([]);
+    const dados = administrativa({ pagamento: {
+      modo: "REGISTRAR", data: "2026-10-08", centroCusto: "BRISA", categoria: "", via: "PIX", contaBancariaId: "conta-teste",
+    } });
+    await expect(salvarDespesa(db, dados, fin)).rejects.toMatchObject({ codigo: "SEM_PERMISSAO" });
+    expect(await db.lancamentoCaixa.count()).toBe(0);
+    expect(await db.despesaDocumento.count()).toBe(0);
+  });
   it("conclui uma despesa da administradora sem inventar empreendimento, nota ou pagamento", async () => {
     const r = await salvarDespesa(db, administrativa(), ator);
     const documento = await db.despesaDocumento.findUniqueOrThrow({ where: { id: r.id } });

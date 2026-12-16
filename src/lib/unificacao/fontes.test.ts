@@ -106,6 +106,14 @@ beforeEach(() => {
 });
 
 describe("fotografia compacta das fontes de unificação", () => {
+  it("preserva o valor e o sigilo de movimento avulso de comissão e da baixa associada", async () => {
+    const movimento = { ...dados.movimentos[0], tituloEscopo: null, tituloLegadoId: null, planoContaRotulo: "Taxa de administração" };
+    const fontes = await derivarFontesUnificacao({ ...dados, movimentos: [movimento] }, false);
+    const linhas = projetarFinanceiroWidesys(fontes, []).linhas;
+    expect(linhas.find(l => l.chave === "WIDESYS:MOVIMENTO:movimento")).toMatchObject({ restrito: true, valor: 50000, contabiliza: true });
+    expect(linhas.find(l => l.chave === "WIDESYS:BAIXA_RECEBER:baixa")).toMatchObject({ restrito: true, valor: 50000, contabiliza: false });
+    expect(linhas.find(l => l.chave === "WIDESYS:RECEBER:titulo")?.restrito).toBeFalsy();
+  });
   it("projeta uma conta manual no contrato importado e contabiliza título, baixa e caixa uma vez", async () => {
     const conta: DadosFontesUnificacao["contasContratosLegados"][number] = {
       id: "conta-legada", contratoLegadoId: "contrato-legado", descricao: "Cobrança avulsa", valor: 10000, recebido: 3000,

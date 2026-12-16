@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   acesso: vi.fn(), perfil: vi.fn(), diagnostico: vi.fn(), revalidar: vi.fn(),
@@ -86,12 +86,22 @@ describe("upload de certificado Sicoob", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.stubEnv("SICOOB_CREDENCIAIS_CHAVE", "b".repeat(64));
     mocks.acesso.mockResolvedValue({ perfil: "ADMINISTRADOR" });
     mocks.perfil.mockResolvedValue({ sub: "admin-teste" });
     mocks.lerCredenciais.mockReturnValue({
       pfx: Buffer.from("antigo"), senha: "senha antiga", clientId: "id-instalado", ambiente: "producao",
     });
     mocks.autenticar.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("sem chave dedicada não envia nada ao banco", async () => {
+    vi.stubEnv("SICOOB_CREDENCIAIS_CHAVE", "");
+    expect((await enviarCertificadoSicoob({}, certificado())).erro).toContain("proteção do certificado");
+    expect(mocks.autenticar).not.toHaveBeenCalled();
+    expect(mocks.salvarCredenciais).not.toHaveBeenCalled();
   });
 
   it("nega a leitura do certificado quando falta permissão de editar a conta", async () => {

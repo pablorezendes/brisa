@@ -27,6 +27,11 @@
 *.p12
 *.key
 *.crt
+*.cer
+*.enc
+*.sqlite*
+*.bak
+*.log
 
 # debug
 npm-debug.log*
@@ -51,16 +56,11 @@ prisma/dev.db
 *.db-journal
 *.db-wal
 *.db-shm
-/data/*.json
-/data/legacy-widesys/
-/data/legacy-widesys*/
-/data/.legacy-widesys-*/
-/data/.sync-widesys-*/
-/data/.cadastros-widesys-*/
+/data/*
+!/data/README.md
 /dados/
 /auth/
 /importação/
-/data/importacao-planilhas/
 
 # banco de provas visual dos gráficos (gerado por scripts/lab-graficos.tsx)
 public/lab-graficos.svg

@@ -3,9 +3,21 @@ services:
     build: .
     container_name: brisa
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       - DATABASE_URL=file:/data/brisa.db
       - AUTH_SECRET=${AUTH_SECRET:?defina AUTH_SECRET no .env (openssl rand -hex 32)}
+      - BRISA_CODIGO_INICIAL=${BRISA_CODIGO_INICIAL:-}
+      - SICOOB_CREDENCIAIS_CHAVE=${SICOOB_CREDENCIAIS_CHAVE:-}
       - APP_PUBLIC_URL=${APP_PUBLIC_URL:-https://brisa.tescod.com}
       - SICOOB_AMBIENTE=${SICOOB_AMBIENTE:-sandbox}
       - SICOOB_API_BASE_URL=${SICOOB_API_BASE_URL:-}

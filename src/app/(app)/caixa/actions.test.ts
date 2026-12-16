@@ -22,6 +22,18 @@ beforeEach(() => {
   mocks.redirect.mockImplementation((destino: string) => { throw new Error(`REDIRECT:${destino}`); });
 });
 describe("sigilo do pagamento de uma nota restrita no caixa", () => {
+  it("protege comissões avulsas na criação, na edição de registros antigos e na exclusão", async () => {
+    const nova = formulario();
+    nova.delete("id");
+    nova.set("categoria", "Comissão");
+    expect((await salvarLancamento({ erro: null }, nova)).erro).toContain("restrito");
+    mocks.findFirst.mockResolvedValue({ id: "saida", descricao: "Taxa de administração" });
+    expect((await salvarLancamento({ erro: null }, formulario())).erro).toContain("restrito");
+    await excluirLancamento(formulario());
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
   it("nega nota restrita sem enviar alteração ou revelar dados", async () => {
     mocks.findFirst.mockResolvedValue(null);
     expect((await salvarLancamento({ erro: null }, formulario())).erro).toContain("não encontrado");

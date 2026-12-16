@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { montarPolitica } from "../acesso/politica";
 import { contemComissaoRestrita } from "../despesas/sigilo";
+import { movimentoCaixaRestrito } from "../despesas/sigilo-caixa";
 import { despesaRestritaPorVinculo } from "../despesas/sigilo-vinculos";
 import { dataLancamentoValida, idLancamentoValido } from "../dominio/lancamento-manual";
 import { hojeISO } from "../dominio/periodo";
@@ -38,7 +39,7 @@ async function saidasLivres(tx: Prisma.TransactionClient, valor: number, data: s
   return saidas.filter(s => {
     const decisao = porId.get(s.id);
     return (!decisao || (decisao.status === "ATIVO" && decisao.hashFonte === fonteLancamentoCaixa(s).hash))
-      && !contemComissaoRestrita([s.descricao, s.categoria, s.cliente, s.local, s.caixaOrigem]);
+      && !movimentoCaixaRestrito(s);
   });
 }
 

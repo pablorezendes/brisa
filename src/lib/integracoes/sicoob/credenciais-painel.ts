@@ -7,6 +7,7 @@ import type { AmbienteSicoob } from "./tipos";
 
 export const LIMITE_CERTIFICADO_SICOOB = 512 * 1024;
 const CONTEXTO = "brisa:sicoob:credenciais:v1";
+const VERSAO_INDEPENDENTE = Buffer.from("BRISA-SICOOB:2:");
 const LIMITE_ENVELOPE = 1024 * 1024;
 
 export type CredenciaisPainelSicoob = {
@@ -21,11 +22,18 @@ function diretorio(env: NodeJS.ProcessEnv): string | undefined {
   return configurado ? resolve(configurado) : env === process.env ? resolve("dados/sicoob") : undefined;
 }
 
-function chave(env: NodeJS.ProcessEnv): Buffer {
-  if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) {
+export function chaveSicoobConfigurada(env: NodeJS.ProcessEnv): boolean {
+  const segredo = env.SICOOB_CREDENCIAIS_CHAVE;
+  return !!segredo && /^[a-f0-9]{64}$/.test(segredo) && segredo !== env.AUTH_SECRET;
+}
+
+// A chave da sessão serve apenas para leitura dos certificados antigos.
+function chave(env: NodeJS.ProcessEnv, legado = false): Buffer {
+  const segredo = legado ? env.AUTH_SECRET : env.SICOOB_CREDENCIAIS_CHAVE;
+  if (!segredo || segredo.length < 32 || (!legado && !chaveSicoobConfigurada(env))) {
     throw new Error("Proteção das credenciais do Sicoob indisponível.");
   }
-  return Buffer.from(hkdfSync("sha256", env.AUTH_SECRET, "brisa:sicoob", CONTEXTO, 32));
+  return Buffer.from(hkdfSync("sha256", segredo, "brisa:sicoob", CONTEXTO, 32));
 }
 
 export function clientIdPainelValido(clientId: string): boolean {
@@ -47,7 +55,9 @@ export function lerCredenciaisPainelSicoob(env: NodeJS.ProcessEnv): CredenciaisP
     throw new Error("Credenciais protegidas do Sicoob indisponíveis.");
   }
   try {
-    const decipher = createDecipheriv("aes-256-gcm", chave(env), dados.subarray(0, 12));
+    const independente = dados.subarray(0, VERSAO_INDEPENDENTE.length).equals(VERSAO_INDEPENDENTE);
+    if (independente) dados = dados.subarray(VERSAO_INDEPENDENTE.length);
+    const decipher = createDecipheriv("aes-256-gcm", chave(env, !independente), dados.subarray(0, 12));
     decipher.setAAD(Buffer.from(CONTEXTO));
     decipher.setAuthTag(dados.subarray(12, 28));
     const decifrado = Buffer.concat([decipher.update(dados.subarray(28)), decipher.final()]);
@@ -75,7 +85,7 @@ export function salvarCredenciaisPainelSicoob(
   cipher.setAAD(Buffer.from(CONTEXTO));
   const conteudo = JSON.stringify({ ...credenciais, pfx: credenciais.pfx.toString("base64") });
   const cifrado = Buffer.concat([cipher.update(conteudo, "utf8"), cipher.final()]);
-  const envelope = Buffer.concat([iv, cipher.getAuthTag(), cifrado]);
+  const envelope = Buffer.concat([VERSAO_INDEPENDENTE, iv, cipher.getAuthTag(), cifrado]);
   mkdirSync(pasta, { recursive: true, mode: 0o700 });
   const temporario = resolve(pasta, `credenciais-${randomUUID()}.tmp`);
   try {

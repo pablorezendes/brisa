@@ -3,7 +3,7 @@ import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "../db";
 import { exigirSessao } from "../auth";
-import { montarPolitica, pode, podeAbrirRota, carteiraIrrestrita } from "./politica";
+import { montarPolitica, pode, podeAbrirRota, acessoOperacionalGlobal } from "./politica";
 
 /** Cache exclusivo desta renderização/requisição; nunca cache global por papel. */
 export const acessoAtual = cache(async () => {
@@ -18,7 +18,7 @@ export const acessoAtual = cache(async () => {
 
 export async function exigirPermissaoAcesso(codigo: string, opcoes: { global?: boolean } = {}) {
   const acesso = await acessoAtual();
-  if (!pode(acesso, codigo) || (opcoes.global && !carteiraIrrestrita(acesso))) notFound();
+  if (!pode(acesso, codigo) || (opcoes.global && !acessoOperacionalGlobal(acesso))) notFound();
   return { usuarioId: acesso.usuarioId, perfil: acesso.perfil };
 }
 export async function exigirPaginaAcesso(path: string) {

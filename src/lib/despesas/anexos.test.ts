@@ -4,6 +4,7 @@ import { basename, join, resolve, sep } from "node:path";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { criarSchemaSinteticoDespesas } from "./testes-banco";
+import { obterEditorDespesa, salvarDespesa } from "./servico";
 import { LIMITE_ANEXO_DESPESA, lerAnexoDespesa, listarAnexosDespesa, salvarAnexoDespesa, validarArquivoDespesa } from "./anexos";
 
 vi.mock("server-only", () => ({}));
@@ -42,11 +43,12 @@ afterAll(() => {
 
 describe("arquivos privados de despesas", () => {
   it.each([
-    ["application/pdf", Buffer.from("%PDF-1.7\nfixture")],
-    ["image/png", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])],
-    ["image/jpeg", Buffer.from([255, 216, 255, 224, 0])],
-  ])("valida assinatura e MIME %s", (mimeType, bytes) => {
-    expect(validarArquivoDespesa("nota.bin", mimeType, bytes)).toMatchObject({ mimeType, tamanho: bytes.byteLength });
+    ["application/pdf", Buffer.from(pdf().conteudo), "nota.pdf"],
+    ["image/png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"), "nota.png"],
+    ["image/jpeg", Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex"), "nota.jpg"],
+  ] as const)("valida assinatura, terminação, extensão e MIME %s", (mimeType, bytes, nomeOriginal) => {
+    expect(validarArquivoDespesa("nota.bin", mimeType, bytes)).toMatchObject({ mimeType, nomeOriginal, tamanho: bytes.byteLength });
+    expect(() => validarArquivoDespesa(nomeOriginal, mimeType, bytes.subarray(0, -1))).toThrow("Formato inválido");
   });
 
   it("rejeita conteúdo disfarçado, MIME divergente, vazio e tamanho maior que 5 MB", () => {
@@ -54,13 +56,32 @@ describe("arquivos privados de despesas", () => {
     expect(() => validarArquivoDespesa("nota.png", "image/png", pdf().conteudo)).toThrow("Formato inválido");
     expect(() => validarArquivoDespesa("nota.pdf", "application/pdf", new Uint8Array())).toThrow("5 MB");
     expect(() => validarArquivoDespesa("nota.pdf", "application/pdf", new Uint8Array(LIMITE_ANEXO_DESPESA + 1))).toThrow("5 MB");
-    const limite = new Uint8Array(LIMITE_ANEXO_DESPESA); limite.set(Buffer.from("%PDF-"));
+    const limite = new Uint8Array(LIMITE_ANEXO_DESPESA); limite.set(Buffer.from("%PDF-1.7\n")); limite.set(Buffer.from("\n%%EOF"), limite.length - 6);
     expect(validarArquivoDespesa("nota.pdf", "application/pdf", limite).tamanho).toBe(LIMITE_ANEXO_DESPESA);
   });
 
   it("remove caminhos e caracteres de controle do nome", () => {
     expect(validarArquivoDespesa("C:\\privado\\subpasta\\no\u0000ta\r\n.pdf", "application/pdf", pdf().conteudo).nomeOriginal).toBe("nota.pdf");
+    expect(validarArquivoDespesa("no\u202Eta.exe", "application/pdf", pdf().conteudo).nomeOriginal).toBe("nota.pdf");
+    expect(validarArquivoDespesa("n".repeat(200) + ".bin", "application/pdf", pdf().conteudo).nomeOriginal).toBe("n".repeat(156) + ".pdf");
     expect(() => validarArquivoDespesa("\r\n", "application/pdf", pdf().conteudo)).toThrow("nome");
+  });
+
+  it.each([
+    { tamanho: 1 }, { hash: "inconsistente" }, { mimeType: "text/html" }, { conteudo: Buffer.from(pdf("alterou").conteudo) },
+  ])("bloqueia download de anexo com integridade inválida (%#)", async data => {
+    const salvo = await salvarAnexoDespesa(db, "nota", "admin", pdf());
+    await db.despesaAnexo.update({ where: { id: salvo.id }, data });
+    await expect(lerAnexoDespesa(db, salvo.id, "admin")).rejects.toThrow("Anexo indisponível");
+  });
+
+  it("mantém anexo anterior e corrige a extensão do download sem alterar o banco", async () => {
+    const salvo = await salvarAnexoDespesa(db, "nota", "admin", pdf());
+    await db.despesaAnexo.update({ where: { id: salvo.id }, data: { nomeOriginal: "no\u202eta.bin" } });
+    const lido = await lerAnexoDespesa(db, salvo.id, "admin");
+    expect(lido.nomeOriginal).toBe("nota.pdf");
+    expect(lido).not.toHaveProperty("hash");
+    expect((await db.despesaAnexo.findUniqueOrThrow({ where: { id: salvo.id } })).nomeOriginal).toBe("no\u202eta.bin");
   });
 
   it("salva bytes no banco privado, lista somente metadados e deduplica conteúdo renomeado", async () => {
@@ -142,6 +163,42 @@ describe("arquivos privados de despesas", () => {
     await expect(lerAnexoDespesa(db, anexo.id, "financeiro")).rejects.toThrow("restrit");
     await expect(salvarAnexoDespesa(db, "nota", "financeiro", pdf("novo"))).rejects.toThrow("restrit");
     await expect(lerAnexoDespesa(db, anexo.id, "admin")).resolves.toMatchObject({ id: anexo.id });
+  });
+
+  it.each([
+    { descricao: "Comissão" }, { pagamentoObservacao: "Corretagem" }, { categoriaCodigo: "ADMINISTRACAO_COMISSAO" },
+  ])("protege os anexos quando o conteúdo ou a categoria passa a ser restrito (%#)", async data => {
+    const anexo = await salvarAnexoDespesa(db, "nota", "admin", pdf());
+    await db.despesaDocumento.update({ where: { id: "nota" }, data });
+    await expect(lerAnexoDespesa(db, anexo.id, "financeiro")).rejects.toThrow("restrit");
+    await expect(listarAnexosDespesa(db, "nota", "financeiro")).rejects.toThrow("restrit");
+    await expect(obterEditorDespesa(db, { id: "nota" }, { id: "financeiro" })).rejects.toThrow("restrit");
+    await expect(lerAnexoDespesa(db, anexo.id, "admin")).resolves.toMatchObject({ id: anexo.id });
+  });
+
+  it("nomes restritos também são protegidos no editor e no acesso direto", async () => {
+    const aberto = await obterEditorDespesa(db, { id: "nota" }, { id: "financeiro" });
+    const arquivo = { ...pdf(), nome: "Comissão.pdf" };
+    await expect(salvarAnexoDespesa(db, "nota", "financeiro", arquivo)).rejects.toThrow("restrit");
+    const anexo = await salvarAnexoDespesa(db, "nota", "admin", arquivo);
+    await expect(lerAnexoDespesa(db, anexo.id, "financeiro")).rejects.toThrow("restrit");
+    await expect(listarAnexosDespesa(db, "nota", "financeiro")).rejects.toThrow("restrit");
+    await expect(obterEditorDespesa(db, { id: "nota" }, { id: "financeiro" })).rejects.toThrow("restrit");
+    await expect(obterEditorDespesa(db, { id: "nota" }, { id: "admin" })).resolves.toMatchObject({ sigilo: { restrita: true } });
+    await expect(salvarDespesa(db, { ...aberto.documento, requestId: "teste-anexo-restrito", pagamento: { modo: "MANTER" } }, { id: "financeiro" }))
+      .rejects.toMatchObject({ codigo: "COMISSAO_RESTRITA" });
+    expect(await db.despesaEvento.count()).toBe(0);
+  });
+
+  it("impede que observação restrita seja lançada por pessoa sem acesso antes de gravar pagamento", async () => {
+    await db.usuario.update({ where: { id: "financeiro" }, data: { permissoesExtras: '["despesas.editar","caixa.editar"]' } });
+    await expect(salvarDespesa(db, {
+      requestId: "teste-observacao-restrita", fornecedorNome: "Fornecedor sintético", numero: "42",
+      emissao: "2026-10-07", competencia: "2026-10", total: 100, statusRateio: "CONFERIDO",
+      rateios: [{ empreendimentoId: "e1", descricao: "Manutenção", valor: 100 }],
+      pagamento: { modo: "REGISTRAR", data: "2026-10-08", centroCusto: "BRISA", via: "PIX", categoria: "Manutenção", observacao: "Comissão" },
+    }, { id: "financeiro" })).rejects.toMatchObject({ codigo: "COMISSAO_RESTRITA" });
+    expect(await db.lancamentoCaixa.count()).toBe(0);
   });
 
   it("não revela anexos de um título com pagamento local restrito pelo ID", async () => {

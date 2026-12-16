@@ -5,6 +5,7 @@ import type { LancamentoCaixa, PrismaClient, Prisma } from "@prisma/client";
 import { normalizar } from "../dominio/normalizacao";
 import { categoriaDespesa } from "../despesas/categorias";
 import { contemComissaoRestrita } from "../despesas/sigilo";
+import { movimentoCaixaRestrito } from "../despesas/sigilo-caixa";
 import { referenciaDocumentoDespesa, ROTULOS_DOCUMENTO_DESPESA } from "../despesas/apresentacao";
 import type { CampoFonte, DominioUnificacao, FonteUnificacao } from "./tipos";
 import { apurarBaixasWidesysLocais, BAIXA_ORIGEM_APOS_BRISA, MOVIMENTO_WIDESYS_BAIXA_BRISA } from "./recebimentos-widesys-locais";
@@ -213,7 +214,9 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
     || contemComissaoRestrita([t.planoContaRotulo, t.tipoCobrancaRotulo])).map(t => t.id));
   for (const baixa of recebimentosWidesysLocais) if (baixa.restrito) titulosRestritos.add(baixa.tituloId);
   // Movimentos agrupados podem estar vinculados ao título só pela baixa.
-  const movimentosRestritos = new Set<string>();
+  // Mesmo avulso ou sem título associado, o movimento pode ser uma comissão.
+  const movimentosRestritos = new Set(movimentos.filter(m =>
+    contemComissaoRestrita([m.descricao, m.planoContaRotulo])).map(m => m.legadoId));
   for (const baixa of baixas) {
     const titulo = tLegado.get(`${baixa.tituloEscopo}:${baixa.tituloLegadoId}`);
     if (titulo && titulosRestritos.has(titulo.id) && baixa.movimentoLegadoId) movimentosRestritos.add(baixa.movimentoLegadoId);
@@ -367,7 +370,7 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
     const t = tLegado.get(`${b.tituloEscopo}:${b.tituloLegadoId}`); const p = t ? pessoaTitulo(t) : null;
     const dominio = b.escopo === "BAIXA_PAGAR" ? "BAIXA_PAGAR" : "BAIXA_RECEBER";
     fontes.push(fonte(dominio, "WIDESYS", b.id, {
-      ...(t && titulosRestritos.has(t.id) ? { restrito: true } : {}),
+      ...((t && titulosRestritos.has(t.id)) || (b.movimentoLegadoId && movimentosRestritos.has(b.movimentoLegadoId)) ? { restrito: true } : {}),
       titulo: p?.nome ?? `${dominio === "BAIXA_PAGAR" ? "Pagamento" : "Recebimento"} ${b.legadoId}`, descricao: b.forma ?? "Forma não informada", href: null, qualidade: qualidade(b.statusImportacao), motivos: baixasOrigemPosteriores.has(b.id) ? [BAIXA_ORIGEM_APOS_BRISA] : motivos(b.quarentenaMotivo),
       tituloChave: t ? chaveFonte("WIDESYS", t.natureza === "PAGAR" ? "PAGAR" : "RECEBER", t.id) : null, valor: b.valor, data: b.dataPagamento, cancelado: b.estornada, informativo: true,
       campos: { data: campo("Data", b.dataPagamento), valor: dinheiro("Valor", b.valor), forma: campo("Forma", b.forma), conta: campo("Conta", b.contaBancariaRotulo), movimento: campo("Movimento na origem", b.movimentoLegadoId), situacao: campo("Situação", b.estornada ? "Estornado" : "Confirmado"), tratamento: campo("Tratamento", baixasOrigemPosteriores.has(b.id) ? `Confira o ${dominio === "BAIXA_PAGAR" ? "pagamento" : "recebimento"} informado no Widesys após o primeiro lançamento no Brisa.` : "Detalhe de liquidação já considerado no valor pago do título; não soma uma segunda vez") },
@@ -403,8 +406,9 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
         f.contaContratoLegado = true;
         if (contaLegada.restrito || contemComissaoRestrita(contaLegada.descricao)) f.restrito = true;
       }
-      if (contemComissaoRestrita([l.categoria, l.descricao]) || (l.recebimentoManualId && recebimentosManuaisRestritos.has(l.recebimentoManualId))) f.restrito = true;
+      if (l.recebimentoManualId && recebimentosManuaisRestritos.has(l.recebimentoManualId)) f.restrito = true;
     }
+    if (movimentoCaixaRestrito(l)) f.restrito = true;
     const baixaWidesys = baixaWidesysLocalPorCaixa.get(l.id);
     const local = baixaWidesys && porTitulo.get(baixaWidesys.tituloId);
     if (baixaWidesys && local) {

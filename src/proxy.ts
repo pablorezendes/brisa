@@ -1,73 +1,31 @@
-/**
- * Proxy (Next 16): barreira otimista de autenticação.
- * Verifica a ASSINATURA e a VALIDADE do cookie de sessão (HMAC-SHA256 via
- * Web Crypto — sem banco no edge) e redireciona para /login quando inválido.
- * A verificação definitiva acontece de novo no layout do grupo (app).
- */
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { COOKIE_SESSAO, verificarToken } from "@/lib/acesso/token-sessao";
+import { respostaComPolitica } from "@/lib/seguranca/cabecalhos";
 
-const COOKIE_SESSAO = "brisa_sessao";
-
-function b64urlParaBytes(s: string): Uint8Array<ArrayBuffer> {
-  const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
-  const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
+// Callbacks externos autenticam diretamente nos respectivos handlers.
+function integracaoExterna(caminho: string, metodo: string) {
+  if (caminho === "/api/integracoes/whatsapp/webhook") return metodo === "GET" || metodo === "POST";
+  return metodo === "POST" && (
+    caminho === "/api/integracoes/sicoob/sincronizar" ||
+    /^\/api\/integracoes\/sicoob\/webhook\/[^/]+$/.test(caminho)
+  );
 }
 
-async function tokenValido(token: string | undefined): Promise<boolean> {
-  if (!token) return false;
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) return false;
-  const [corpo, assinatura] = token.split(".");
-  if (!corpo || !assinatura) return false;
-  try {
-    const chave = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["verify"]
-    );
-    const ok = await crypto.subtle.verify(
-      "HMAC",
-      chave,
-      b64urlParaBytes(assinatura),
-      new TextEncoder().encode(corpo)
-    );
-    if (!ok) return false;
-    const payload = JSON.parse(
-      new TextDecoder().decode(b64urlParaBytes(corpo))
-    ) as { exp?: number };
-    return typeof payload.exp === "number" && payload.exp > Date.now();
-  } catch {
-    return false;
-  }
-}
+export function proxy(request: NextRequest) {
+  const caminho = request.nextUrl.pathname;
+  if (integracaoExterna(caminho, request.method)) return NextResponse.next();
 
-export async function proxy(request: NextRequest) {
-  // Callback externo: não possui cookie Brisa e aplica autenticação própria
-  // por segredo de alta entropia no Route Handler. Nunca ampliar esta exceção.
-  if (request.nextUrl.pathname.startsWith("/api/integracoes/sicoob/webhook/")) {
-    return NextResponse.next();
+  // O proxy faz a triagem. Estado da conta, revogação e permissões devem ser
+  // confirmados com o banco no servidor antes de ler ou gravar dados.
+  if (caminho === "/login" || verificarToken(request.cookies.get(COOKIE_SESSAO)?.value)) {
+    return respostaComPolitica(request);
   }
-  if (request.nextUrl.pathname === "/api/integracoes/sicoob/sincronizar") {
-    return NextResponse.next();
-  }
-  // Exceção exata; callback Meta verifica HMAC do corpo bruto no servidor.
-  if (request.nextUrl.pathname === "/api/integracoes/whatsapp/webhook") {
-    return NextResponse.next();
-  }
-  const token = request.cookies.get(COOKIE_SESSAO)?.value;
-  if (await tokenValido(token)) return NextResponse.next();
 
-  const url = new URL("/login", request.url);
-  return NextResponse.redirect(url);
+  const resposta = NextResponse.redirect(new URL("/login", request.url), 303);
+  resposta.headers.set("Cache-Control", "private, no-store");
+  return resposta;
 }
 
 export const config = {
-  // tudo, exceto login, assets do Next e arquivos públicos
-  matcher: ["/((?!login|_next/static|_next/image|favicon\\.ico|.*\\.svg$).*)"],
+  matcher: ["/((?!_next/static/|_next/image$|favicon\\.ico$|(?:file|globe|lab-graficos|next|vercel|window)\\.svg$).*)"],
 };

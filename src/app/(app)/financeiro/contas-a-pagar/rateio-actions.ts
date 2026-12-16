@@ -21,6 +21,8 @@ async function despesaManualAtiva(id?: string) {
 
 export async function carregarRateioDespesa(selecao: { id?: string; origemChave?: string }): Promise<{ ok: true; editor: DespesaEditor } | Falha> {
   const acesso = await exigirPermissaoAcesso("despesas.ver", { global: true });
+  await exigirPermissaoAcesso("financeiro.ver", { global: true });
+  await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
   const widesys = typeof selecao?.origemChave === "string" && /^WIDESYS:PAGAR:[^\s:]+$/.test(selecao.origemChave);
   if (!widesys && (selecao?.origemChave || !await despesaManualAtiva(selecao?.id))) return { ok: false, mensagem: "Selecione uma conta a pagar disponível." };
   try { return { ok: true, editor: await obterEditorDespesa(prisma, selecao, { id: acesso.usuarioId }) }; }
@@ -29,6 +31,9 @@ export async function carregarRateioDespesa(selecao: { id?: string; origemChave?
 
 export async function salvarRateioDespesa(entrada: SalvarDespesaEntrada): Promise<{ ok: true; resultado: ResultadoSalvarDespesa } | Falha> {
   const acesso = await exigirPermissaoAcesso("despesas.editar", { global: true });
+  await exigirPermissaoAcesso("despesas.ver", { global: true });
+  await exigirPermissaoAcesso("financeiro.ver", { global: true });
+  await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
   const widesys = typeof entrada?.origemChave === "string" && /^WIDESYS:PAGAR:[^\s:]+$/.test(entrada.origemChave);
   const modo = entrada?.pagamento?.modo;
   const permitido = widesys ? modo === "MANTER"

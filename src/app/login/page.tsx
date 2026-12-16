@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { sessaoAtual } from "@/lib/auth";
+import { exigeCodigoInicial } from "@/lib/acesso/protecao-login";
 import { btnPrimario, inputBase } from "@/components/ui";
 import { criarPrimeiroUsuario, entrar } from "./actions";
 
@@ -9,7 +10,10 @@ export const dynamic = "force-dynamic";
 const MENSAGENS: Record<string, string> = {
   credenciais: "Usuário ou senha incorretos.",
   vazio: "Preencha todos os campos.",
-  senha_curta: "A senha precisa de pelo menos 8 caracteres.",
+  aguarde: "Muitas tentativas. Aguarde um minuto e tente novamente.",
+  cadastro: "Informe um nome com 2 a 100 caracteres e um usuário com 3 a 80 caracteres.",
+  codigo: "Confira o código de primeiro acesso com o responsável pela instalação.",
+  senha_curta: "Use uma senha de 12 a 128 caracteres.",
   senhas_diferentes: "As senhas digitadas não conferem.",
 };
 
@@ -104,8 +108,8 @@ export default async function PaginaLogin({
           <p className="mt-2 text-[13px] capitalize text-tinta-suave">{hoje}</p>
 
           <div className="mt-8 rounded-2xl border border-contorno bg-carta p-6 shadow-[0_12px_35px_rgba(16,35,38,0.07)] sm:p-8">
-            {erro && MENSAGENS[erro] ? (
-              <div className="mb-5 flex items-center gap-2 rounded-lg border border-[#edcbd0] bg-[#fff7f8] px-3 py-2.5 text-[12px] font-medium text-erro">
+            {typeof erro === "string" && Object.hasOwn(MENSAGENS, erro) ? (
+              <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-[#edcbd0] bg-[#fff7f8] px-3 py-2.5 text-[12px] font-medium text-erro">
                 <span className="inline-block h-2 w-2 rounded-full bg-erro" />
                 {MENSAGENS[erro]}
               </div>
@@ -117,21 +121,28 @@ export default async function PaginaLogin({
                   Crie a conta do administrador para começar a usar o sistema.
                 </p>
                 <form action={criarPrimeiroUsuario} className="space-y-4">
+                  {exigeCodigoInicial() && (
+                    <label className="block">
+                      <CampoRotulo>Código de primeiro acesso</CampoRotulo>
+                      <input name="codigo" type="password" required autoComplete="off" maxLength={256} className={`${inputBase} w-full`} />
+                      <span className="mt-1 block text-xs text-tinta-suave">Solicite o código ao responsável pela instalação.</span>
+                    </label>
+                  )}
                   <label className="block">
                     <CampoRotulo>Seu nome</CampoRotulo>
-                    <input name="nome" type="text" required autoFocus className={`${inputBase} w-full`} placeholder="Antonio Camargo" />
+                    <input name="nome" type="text" required minLength={2} maxLength={100} autoComplete="name" className={`${inputBase} w-full`} placeholder="Antonio Camargo" />
                   </label>
                   <label className="block">
                     <CampoRotulo>Usuário</CampoRotulo>
-                    <input name="usuario" type="text" required autoCapitalize="none" className={`${inputBase} w-full`} placeholder="antonio" />
+                    <input name="usuario" type="text" required minLength={3} maxLength={80} autoCapitalize="none" autoComplete="username" className={`${inputBase} w-full`} placeholder="antonio" />
                   </label>
                   <label className="block">
-                    <CampoRotulo>Senha (mín. 8 caracteres)</CampoRotulo>
-                    <input name="senha" type="password" required minLength={8} className={`${inputBase} w-full`} />
+                    <CampoRotulo>Senha (12 a 128 caracteres)</CampoRotulo>
+                    <input name="senha" type="password" required minLength={12} maxLength={128} autoComplete="new-password" className={`${inputBase} w-full`} />
                   </label>
                   <label className="block">
                     <CampoRotulo>Confirme a senha</CampoRotulo>
-                    <input name="confirma" type="password" required className={`${inputBase} w-full`} />
+                    <input name="confirma" type="password" required minLength={12} maxLength={128} autoComplete="new-password" className={`${inputBase} w-full`} />
                   </label>
                   <button type="submit" className={`${btnPrimario} mt-1 w-full justify-center`}>Criar conta e entrar</button>
                 </form>

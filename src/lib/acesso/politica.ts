@@ -75,6 +75,9 @@ export function montarPolitica(u: DadosPolitica): PoliticaAcesso {
 export const pode = (p: PoliticaAcesso, acao: string) => p.ativo && p.permissoes.includes(acao as PermissaoAcesso);
 export const carteiraIrrestrita = (p: PoliticaAcesso) => p.ativo && p.global && !p.regras.some(r => r.efeito === "BLOQUEAR");
 export const perfilSomenteLeitura = (p: Pick<PoliticaAcesso, "perfil">) => ["SOCIO", "CONTABILIDADE", "CONSULTA"].includes(p.perfil);
+/** A carteira (inclusive sua exportação) tem escopo próprio. As operações
+ * globais exigem o mesmo acesso nas páginas, nas ações e nas rotas HTTP. */
+export const acessoOperacionalGlobal = (p: PoliticaAcesso) => carteiraIrrestrita(p) && !perfilSomenteLeitura(p);
 export function permitidoRecurso(p: PoliticaAcesso, tipo: TipoEscopo, id: string, heranca = false): boolean {
   if (!p.ativo || !id) return false;
   const regras = p.regras.filter(r => r.tipo === tipo && r.recursoId === id);
@@ -106,12 +109,12 @@ export function podeAbrirRota(p: PoliticaAcesso, path: string): boolean {
   if (path === "/ajuda") return p.ativo;
   if (requerDadosSensiveis(path) && !pode(p, "cadastros.sensiveis")) return false;
   const acao = permissaoDaRota(path);
-  return !!acao && pode(p, acao) && (path === "/carteira" || path.startsWith("/carteira/") || (!perfilSomenteLeitura(p) && carteiraIrrestrita(p)));
+  return !!acao && pode(p, acao) && (path === "/carteira" || path.startsWith("/carteira/") || acessoOperacionalGlobal(p));
 }
 /** Apenas capacidades de navegação; nunca enviar IDs das regras ao cliente. */
 export type NavegacaoAcesso = { permissoes: PermissaoAcesso[]; operacional: boolean };
 export function navegacaoAcesso(p: PoliticaAcesso): NavegacaoAcesso {
-  return { permissoes: p.permissoes, operacional: carteiraIrrestrita(p) && !perfilSomenteLeitura(p) };
+  return { permissoes: p.permissoes, operacional: acessoOperacionalGlobal(p) };
 }
 export function podeNavegar(p: NavegacaoAcesso, path: string) {
   if (path === "/ajuda") return true;
