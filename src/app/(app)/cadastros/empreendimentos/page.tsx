@@ -3,7 +3,6 @@ import { podeExibirAcao } from "@/components/acao-autorizada";
 import { filtroGovernanca } from "@/lib/governanca/filtros";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import { Card, PageHeader, btnSecundario, inputBase } from "@/components/ui";
 import { EditorEmpreendimento } from "@/components/editor-empreendimento";
 import { OpcoesEmpreendimento } from "@/components/opcoes-empreendimento";
@@ -43,7 +42,7 @@ export default async function PaginaEmpreendimentos({ searchParams }: { searchPa
   await exigirPaginaAcesso("/cadastros/empreendimentos");
   const acesso = await acessoAtual();
   const podeEditar = podeExibirAcao(acesso, { permissao: "cadastros.editar" });
-  const podeRevisar = podeExibirAcao(acesso, { permissao: "governanca.editar" });
+  const podeExcluir = podeExibirAcao(acesso, { permissao: "governanca.editar", perfis: ["ADMINISTRADOR"] });
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const status = sp.status === "inativos" ? "inativos" : sp.status === "ativos" ? "ativos" : "todos";
@@ -115,11 +114,10 @@ export default async function PaginaEmpreendimentos({ searchParams }: { searchPa
               <div className={styles.acoes}>
                 <Link href={`/cadastros/unidades?${new URLSearchParams({ empreendimento: item.id })}`} className="rounded-lg px-2 py-2 text-xs font-semibold text-oliva-escura hover:bg-oliva/5" aria-label={`Ver imóveis de ${item.nome}`}>Ver imóveis <span aria-hidden="true">↗</span></Link>
                 {podeEditar && <EditorEmpreendimento item={item} retorno={retorno} />}
-                {(podeEditar || podeRevisar) && <OpcoesEmpreendimento nome={item.nome}>
-                  <LinkGovernanca tipo="EMPREENDIMENTO" id={item.id}>Revisar cadastro</LinkGovernanca>
+                {(podeEditar || podeExcluir) && <OpcoesEmpreendimento nome={item.nome}>
                   {podeEditar && (item.ativo && item.unidadesAtivas > 0 ? <p className="px-3 py-2 text-xs leading-relaxed text-tinta-suave">Para desativar, desative primeiro os imóveis deste empreendimento.</p> :
                     <form action={definirStatusEmpreendimento}><input type="hidden" name="id" value={item.id} /><input type="hidden" name="ativo" value={item.ativo ? "0" : "1"} /><button type="submit" className="w-full rounded-md px-3 py-2 text-left text-xs font-semibold hover:bg-papel">{item.ativo ? "Desativar empreendimento" : "Reativar empreendimento"}</button></form>)}
-                  <div className="mt-1 border-t border-contorno pt-1"><ExcluirRegistroLink tipo="EMPREENDIMENTO" origemId={item.id} /></div>
+                  {podeExcluir && <div className="mt-1 border-t border-contorno pt-1"><ExcluirRegistroLink tipo="EMPREENDIMENTO" origemId={item.id} /></div>}
                 </OpcoesEmpreendimento>}
               </div>
             </li>)}

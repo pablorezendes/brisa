@@ -1,7 +1,6 @@
 import { exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import { notFound } from "next/navigation";
 import { Badge, Card, PageHeader, Sigilo, btnSecundario } from "@/components/ui";
 import { IconeMenu } from "@/components/icones-menu";
@@ -99,13 +98,12 @@ export default async function PaginaDetalhePessoa({
     <div>
       <PageHeader
         titulo={pessoa.nome}
-        descricao="Detalhes cadastrais preservados da origem, organizados para consulta e conferência."
+        descricao="Detalhes cadastrais preservados da origem, organizados para consulta."
         acoes={
           <>
           <Link href="/cadastros/pessoas" className={btnSecundario}>
             ← Voltar às pessoas
           </Link>
-          <LinkGovernanca tipo="PESSOA" id={id} />
           <ExcluirRegistroLink tipo="PESSOA" origemId={id} />
           </>
         }
@@ -121,7 +119,7 @@ export default async function PaginaDetalhePessoa({
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge cor="azul">Widesys</Badge>
                 <Badge cor={pessoa.ativo ? "verde" : "slate"}>{pessoa.ativo ? "Ativo na origem" : "Inativo na origem"}</Badge>
-                <Badge cor={cadastroCompleto ? "verde" : "ambar"}>{cadastroCompleto ? "Cadastro completo" : "Revisar cadastro"}</Badge>
+                <Badge cor={cadastroCompleto ? "verde" : "ambar"}>{cadastroCompleto ? "Cadastro completo" : "Cadastro incompleto"}</Badge>
               </div>
               <p className="mt-2 text-[11px] text-tinta-suave">
                 {rotuloTipo(pessoa.tipoPessoa)} · atualizado no Brisa em {dataHora(pessoa.atualizadoEm)}

@@ -92,6 +92,7 @@ export default async function PaginaContasBancarias({
         titulo="Contas bancárias"
         descricao="Veja onde o dinheiro entra e sai. Aqui você organiza o nome, a finalidade e a conta padrão; a conexão com o banco fica no menu Integrações."
         acoes={<>
+          {podeGerenciar && pode(acesso, "governanca.editar") ? <Link href="/cadastros/governanca?tipo=CONTA" className={btnSecundario}>Gerenciar situação</Link> : null}
           {podeIntegrar ? <Link href="/integracoes/sicoob" className={btnPrimario}>Configurar Sicoob</Link> : null}
           <Link href="/financeiro" className={btnSecundario}>Voltar ao financeiro</Link>
         </>}

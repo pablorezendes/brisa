@@ -19,9 +19,6 @@ vi.mock("@/app/(app)/cadastros/actions", () => ({
   atualizarLocatario: vi.fn(), criarLocatario: vi.fn(),
 }));
 vi.mock("@/app/(app)/contratos/actions", () => ({ encerrarContrato: vi.fn() }));
-// LinkGovernanca é um Server Component assíncrono com política própria.
-// Este teste renderiza o DTO/HTML da página, sem transformar SSR síncrono em RSC.
-vi.mock("@/components/link-governanca", () => ({ LinkGovernanca: () => null }));
 vi.mock("@/components/excluir-registro-link", () => ({
   // O componente RSC real possui testes próprios; o stub conserva a política da ação no HTML.
   ExcluirRegistroLink: () => mocks.politica && podeExibirAcao(mocks.politica, { permissao: "governanca.editar", perfis: ["ADMINISTRADOR"] })

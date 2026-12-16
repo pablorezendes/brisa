@@ -130,7 +130,7 @@ export async function alterarSituacaoFornecedor(db: PrismaClient, input: { id: s
     const p = await tx.pessoa.findUnique({ where: { id: input.id }, select: { origem: true, atualizadoEm: true, papeis: { select: { papel: true } } } });
     if (!p || !p.papeis.some(papel => papel.papel === "FORNECEDOR")) throw new ErroFornecedor("NAO_ENCONTRADO", "O fornecedor não foi encontrado.");
     if (!input.ativo && (p.papeis.some(papel => papel.papel !== "FORNECEDOR") || await tx.locatario.count({ where: { pessoaId: input.id } }))) throw new ErroFornecedor("OUTROS_PAPEIS", "Este cadastro também é usado em outros papéis. Revise os vínculos antes de inativar a pessoa.");
-    if (p.origem !== "BRISA") throw new ErroFornecedor("ORIGEM_PROTEGIDA", "O estado do cadastro importado é preservado. A exclusão e a restauração podem ser feitas em Revisar cadastros.");
+    if (p.origem !== "BRISA") throw new ErroFornecedor("ORIGEM_PROTEGIDA", "O estado do cadastro importado é preservado. O administrador pode excluir o registro em Pessoas e empresas ou restaurá-lo pela lixeira.");
     if (!await recursoEstaAtivo(tx, "PESSOA", input.id)) throw new ErroFornecedor("INATIVO", "Confira a lixeira antes de alterar este cadastro.");
     if (p.atualizadoEm.toISOString() !== input.atualizadoEm) throw new ErroFornecedor("VERSAO_DESATUALIZADA", "O cadastro mudou. Atualize a lista antes de continuar.");
     return serializar(await tx.pessoa.update({ where: { id: input.id }, data: { ativo: input.ativo }, select: cadastro }));

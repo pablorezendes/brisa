@@ -383,7 +383,7 @@ export async function atualizarContaBancaria(formData: FormData): Promise<void> 
     };
   });
 
-  if ("erroGovernanca" in resultado && resultado.erroGovernanca) voltar(formData, { erro: "Para inativar ou restaurar a conta, use Revisar e resolver. Essa ação exige conferir os títulos e registra auditoria." });
+  if ("erroGovernanca" in resultado && resultado.erroGovernanca) voltar(formData, { erro: "Use a opção de gerenciar a situação da conta para conferir os títulos antes de inativar ou restaurar." });
   if (!resultado.encontrado) {
     voltar(formData, { erro: "Conta bancária não encontrada." });
   }

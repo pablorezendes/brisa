@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
 
 import { prisma } from "@/lib/db";
 import { previaGovernanca } from "./servico";
+import PaginaGovernanca from "@/app/(app)/cadastros/governanca/page";
 import { executarGovernanca } from "@/app/(app)/cadastros/governanca/actions";
 import { TelaExclusao, TelaLixeira } from "@/app/(app)/cadastros/governanca/exclusao";
 
@@ -59,6 +60,19 @@ async function enviar(form: FormData) {
     return new URL(erro.message.slice("REDIRECT:".length), "http://brisa.local");
   }
 }
+
+it.each(["", "LOCATARIO", "UNIDADE", "EMPREENDIMENTO", "PESSOA", "IMOVEL_LEGADO"])("redireciona a antiga revisão cadastral de %s sem carregar os cadastros", async tipo => {
+  await expect(PaginaGovernanca({ searchParams: Promise.resolve({ tipo, origemId: "l1" }) })).rejects.toThrow("REDIRECT:/cadastros");
+  expect(mocks.locatario).not.toHaveBeenCalled();
+  expect(mocks.estadoLer).not.toHaveBeenCalled();
+});
+
+it("mantém os destinos diretos da exclusão e da lixeira", async () => {
+  const exclusao = await PaginaGovernanca({ searchParams: Promise.resolve({ modo: "excluir", tipo: "LOCATARIO", origemId: "l1" }) });
+  const lixeira = await PaginaGovernanca({ searchParams: Promise.resolve({ modo: "lixeira" }) });
+  expect(exclusao.type).toBe(TelaExclusao);
+  expect(lixeira.type).toBe(TelaLixeira);
+});
 
 describe("confirmação de exclusão sem banco real", () => {
   it.each(["excluir", "lixeira"])("nega render %s ao financeiro mesmo com permissão extra", async modo => {

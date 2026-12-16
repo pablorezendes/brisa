@@ -30,7 +30,6 @@ export type LinhaTabelaOperacao = {
   cancelado?: boolean;
   informativo?: boolean;
   contabiliza: boolean;
-  correspondencias: number;
   aviso: string | null;
   impacto: string;
   data: string;
@@ -53,7 +52,6 @@ type PropriedadesTabela = {
   exibirDominio: boolean;
   exibirValor: boolean;
   contextual: boolean;
-  fonteFinanceiraUnica?: boolean;
   exclusaoLote?: { dominio: DominioExclusaoTitulos; contexto: string };
   conferenciaLote?: { dominio: DominioConferenciaLote; contexto: string };
 };
@@ -115,7 +113,7 @@ function TabelaComSelecao(props: PropriedadesTabela) {
 
 type ControleSelecao = { selecionados: string[]; permitidas: string[]; excluiveis: string[]; todos: boolean; ocupado: boolean; alternar: (chave: string) => void; alternarTodos: () => void; excluir: (chave: string) => void };
 
-function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, contextual, fonteFinanceiraUnica }: PropriedadesTabela, selecao?: ControleSelecao) {
+function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, contextual }: PropriedadesTabela, selecao?: ControleSelecao) {
   // O GET da própria lista reabre a janela com todos os filtros preservados.
   // Evita depender da transição RSC para abrir detalhes em listas extensas.
   const LinkRegistro = contextual ? "a" : Link;
@@ -144,7 +142,6 @@ function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, context
         {exibirDominio ? <td>{ROTULOS_DOMINIO[item.dominio]}</td> : null}
         <td className="max-w-[250px] whitespace-normal!">
           <EstadoUnificado item={item} />
-          {item.correspondencias && !registroConferido(item) ? <p className="mt-1 text-[11px] text-amber-800">{item.correspondencias} correspondência(s) para comparar</p> : null}
           <details className="mt-2 text-xs text-tinta-suave">
             <summary className="cursor-pointer text-[11px] font-medium text-oliva-escura">Entenda a situação</summary>
             {item.aviso ? <p className="mt-2 text-[11px]">{item.aviso}</p> : null}
@@ -160,7 +157,7 @@ function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, context
           {item.hrefBaixaRecebimento && <LinkRegistro {...propsLinkRegistro} href={item.hrefBaixaRecebimento} className={btnPrimario}>Dar baixa</LinkRegistro>}
           {item.rateio && item.dominio === "PAGAR" ? <RateioDespesaBotao {...item.rateio} compacto /> : null}
           {item.revisaoRecebimento && item.dominio === "RECEBER" ? <RevisaoRecebimentoBotao chave={item.chave} conferido={registroConferido(item)} /> : null}
-          <LinkRegistro {...propsLinkRegistro} href={item.hrefDetalhe} className="text-xs font-semibold text-oliva-escura hover:underline">{!fonteFinanceiraUnica && !item.revisaoRecebimento && ["PENDENTE", "REVISAR", "QUARENTENA"].includes(item.estado) ? "Revisar e resolver" : "Ver detalhes"}</LinkRegistro>
+          <LinkRegistro {...propsLinkRegistro} href={item.hrefDetalhe} className="text-xs font-semibold text-oliva-escura hover:underline">Ver detalhes</LinkRegistro>
           {item.exclusao ? selecao?.excluiveis.includes(item.chave) ? <button type="button" disabled={selecao.ocupado} onClick={() => selecao.excluir(item.chave)} className="inline-flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold text-erro underline-offset-4 hover:bg-erro/5 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" title="Conferir e excluir nesta tela">{item.exclusao.rotulo}</button> : <LinkRegistro {...propsLinkRegistro} href={item.exclusao.href} className="inline-flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold text-erro underline-offset-4 hover:bg-erro/5 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" title="Revisar o impacto e confirmar a exclusão com histórico">{item.exclusao.rotulo}</LinkRegistro> : null}
           {item.hrefCadastro ? <Link prefetch={false} href={item.hrefCadastro} className="text-[11px] text-tinta-suave hover:underline">Abrir cadastro / lançamento</Link> : null}
         </div></td>

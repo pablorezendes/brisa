@@ -122,7 +122,7 @@ export async function salvarEmpreendimentoNaTela(formData: FormData): Promise<{ 
   const nomeInformado = nomeValido(campo(formData, "nome"), 120);
   if (!nomeInformado) return { erro: "Informe um nome de empreendimento com até 120 caracteres." };
   if (id) {
-    if (!await recursoEstaAtivo(prisma, "EMPREENDIMENTO", id)) return { erro: "Este cadastro foi excluído ou mesclado. Use Revisar e resolver para restaurar." };
+    if (!await recursoEstaAtivo(prisma, "EMPREENDIMENTO", id)) return { erro: "Este cadastro foi excluído ou mesclado." };
     if (!await prisma.empreendimento.findUnique({ where: { id } })) return { erro: "Empreendimento não encontrado." };
   }
   try {
@@ -158,7 +158,7 @@ export async function definirStatusEmpreendimento(formData: FormData): Promise<v
   await exigirPermissaoAcesso("cadastros.editar", { global: true });
   await exigirSessao();
   const id = campo(formData, "id");
-  if (!await recursoEstaAtivo(prisma, "EMPREENDIMENTO", id)) voltar(ROTAS.empreendimentos, { erro: "Este cadastro foi excluído ou mesclado. Use Revisar e resolver para restaurar." });
+  if (!await recursoEstaAtivo(prisma, "EMPREENDIMENTO", id)) voltar(ROTAS.empreendimentos, { erro: "Este cadastro foi excluído ou mesclado." });
   const ativo = campo(formData, "ativo");
   if (!id || (ativo !== "0" && ativo !== "1")) {
     voltar(ROTAS.empreendimentos, { erro: "Solicitação de status inválida." });
@@ -262,7 +262,7 @@ export async function atualizarUnidade(formData: FormData): Promise<void> {
   try {
     resultado = await prisma.$transaction(async (tx) => {
       if (!await recursoEstaAtivo(tx, "UNIDADE", id)) {
-        return { erro: "Este imóvel foi excluído ou mesclado. Use Revisar e resolver para restaurar." };
+        return { erro: "Este imóvel foi excluído ou mesclado." };
       }
       const existente = await tx.unidade.findUnique({
         where: { id },
@@ -303,7 +303,7 @@ export async function atualizarUnidade(formData: FormData): Promise<void> {
   }
   voltar(ROTAS.unidades, {
     ok: resultado.mudouEmpreendimento
-      ? "Empreendimento alterado. Contratos e recebimentos acompanharam o imóvel, sem duplicação ou alteração de valores. Correspondências conciliadas podem precisar de nova conferência."
+      ? "Empreendimento alterado. Contratos e recebimentos acompanharam o imóvel, sem duplicação ou alteração de valores."
       : "Imóvel atualizado.",
   });
 }
@@ -312,7 +312,7 @@ export async function definirStatusUnidade(formData: FormData): Promise<void> {
   await exigirPermissaoAcesso("cadastros.editar", { global: true });
   await exigirSessao();
   const id = campo(formData, "id");
-  if (!await recursoEstaAtivo(prisma, "UNIDADE", id)) voltar(ROTAS.unidades, { erro: "Este imóvel foi excluído ou mesclado. Use Revisar e resolver para restaurar." });
+  if (!await recursoEstaAtivo(prisma, "UNIDADE", id)) voltar(ROTAS.unidades, { erro: "Este imóvel foi excluído ou mesclado." });
   const ativo = campo(formData, "ativo");
   if (!id || (ativo !== "0" && ativo !== "1")) {
     voltar(ROTAS.unidades, { erro: "Solicitação de status inválida." });
@@ -402,7 +402,7 @@ export async function atualizarLocatario(formData: FormData): Promise<void> {
   await exigirPermissaoAcesso("cadastros.editar", { global: true });
   await exigirSessao();
   const id = campo(formData, "id");
-  if (!await recursoEstaAtivo(prisma, "LOCATARIO", id)) voltar(ROTAS.locatarios, { erro: "Este inquilino foi excluído ou mesclado. Use Revisar e resolver para restaurar." });
+  if (!await recursoEstaAtivo(prisma, "LOCATARIO", id)) voltar(ROTAS.locatarios, { erro: "Este inquilino foi excluído ou mesclado." });
   const nome = nomeValido(campo(formData, "nome"), 160);
   const contatoInformado = campo(formData, "contato");
   const contato = nomeValido(contatoInformado, 200);

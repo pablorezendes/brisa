@@ -1,9 +1,9 @@
 import { exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
-import { OperacaoUnificada, type ParametrosUnificacao } from "@/components/operacao-unificada";
-export const metadata = { title: "Conferência de cadastros — Brisa" };
+import { redirect } from "next/navigation";
+export const metadata = { title: "Cadastros — Brisa" };
 export const dynamic = "force-dynamic";
-export default async function Pagina({ searchParams }: { searchParams: Promise<ParametrosUnificacao> }) {
+export default async function Pagina() {
   await exigirPaginaAcesso("/unificacao");
   await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
-  return <OperacaoUnificada titulo="Conferência de cadastros" base="/unificacao" parametros={await searchParams} central />;
+  redirect("/cadastros/base-unificada");
 }

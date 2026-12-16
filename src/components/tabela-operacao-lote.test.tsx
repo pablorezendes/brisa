@@ -18,7 +18,7 @@ import { ExclusaoTitulosModal, ResumoPreviaExclusao } from "./exclusao-titulos-m
 
 const linha: LinhaTabelaOperacao = {
   chave: "WIDESYS:PAGAR:1", dominio: "PAGAR", titulo: "Fornecedor de teste", descricao: "Parcela 1",
-  origens: ["WIDESYS"], papeis: [], estado: "ATIVO", contabiliza: true, correspondencias: 0,
+  origens: ["WIDESYS"], papeis: [], estado: "ATIVO", contabiliza: true,
   aviso: null, impacto: "Incluído", data: "22/10/2026", competencia: "2026-10", valor: 123456,
   pago: 0, aberto: 123456, natureza: null, hrefDetalhe: "/financeiro/contas-a-pagar?registro=1&painel=detalhe",
   hrefCadastro: null, exclusao: { href: "/financeiro/contas-a-pagar?registro=1&painel=excluir", rotulo: "Excluir da plataforma" },

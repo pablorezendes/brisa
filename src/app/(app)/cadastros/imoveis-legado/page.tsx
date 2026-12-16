@@ -1,7 +1,6 @@
 import { exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import { Badge, Card, Dinheiro, Kpi, PageHeader, Sigilo, btnSecundario, inputBase } from "@/components/ui";
 import { IconeMenu } from "@/components/icones-menu";
 import { listarImoveisLegado } from "@/lib/consultas/cadastros-widesys";
@@ -82,7 +81,7 @@ function qualidadeImovel(item: {
   const pontos = [item.referencia, item.nome, item.cidade, item.proprietarioPrincipal].filter(Boolean).length;
   if (pontos === 4) return { rotulo: "Completo", cor: "verde" as const };
   if (pontos >= 2) return { rotulo: "Parcial", cor: "ambar" as const };
-  return { rotulo: "Revisar", cor: "vermelho" as const };
+  return { rotulo: "Incompleto", cor: "vermelho" as const };
 }
 
 function hrefEstado(q: string, estado: EstadoFiltro, finalidade: FinalidadeFiltro) {
@@ -327,7 +326,6 @@ export default async function PaginaImoveisLegado({
                         <td><Badge cor="azul">Widesys</Badge></td>
                         <td className="text-right">
                           <Link href={`/cadastros/imoveis-legado/${item.id}`} className="text-[11px] font-bold text-oliva-escura hover:underline">Detalhes →</Link>
-                          <LinkGovernanca tipo="IMOVEL_LEGADO" id={item.id} />
                           <ExcluirRegistroLink tipo="IMOVEL_LEGADO" origemId={item.id} />
                         </td>
                       </tr>

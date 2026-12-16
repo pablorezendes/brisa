@@ -1,7 +1,6 @@
 import { exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import { notFound } from "next/navigation";
 import { Badge, Card, Dinheiro, PageHeader, Sigilo, btnSecundario } from "@/components/ui";
 import { IconeMenu } from "@/components/icones-menu";
@@ -89,7 +88,6 @@ export default async function PaginaDetalheImovelLegado({
           <Link href="/cadastros/imoveis-legado" className={btnSecundario}>
             ← Voltar à carteira
           </Link>
-          <LinkGovernanca tipo="IMOVEL_LEGADO" id={id} />
           <ExcluirRegistroLink tipo="IMOVEL_LEGADO" origemId={id} />
           </>
         }

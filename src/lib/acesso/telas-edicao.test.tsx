@@ -10,7 +10,6 @@ vi.mock("../db", () => ({ prisma: {
 } }));
 vi.mock("../governanca/filtros", () => ({ filtroGovernanca: vi.fn().mockResolvedValue({ id: { notIn: ["excluido"] } }) }));
 // O link RSC tem testes próprios; este teste verifica a política real das páginas/formulários.
-vi.mock("@/components/link-governanca", () => ({ LinkGovernanca: () => null }));
 vi.mock("@/components/excluir-registro-link", () => ({
   ExcluirRegistroLink: () => mocks.politica && podeExibirAcao(mocks.politica, { permissao: "governanca.editar", perfis: ["ADMINISTRADOR"] })
     ? <a href="/cadastros/governanca?modo=excluir">Excluir da plataforma</a> : null,

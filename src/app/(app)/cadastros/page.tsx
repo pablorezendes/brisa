@@ -50,15 +50,16 @@ export default async function PaginaCadastros() {
       <PageHeader
         titulo="Cadastros"
         descricao="Consulte a base trazida do sistema anterior e os cadastros operacionais que alimentam contratos, cobranças e relatórios."
-        acoes={
-          <Link href="/contratos" className={btnSecundario}>
-            Ver contratos
-          </Link>
-        }
+        acoes={<>
+          <AcaoAutorizada permissao="governanca.editar" perfis={["ADMINISTRADOR"]}>
+            <Link href="/cadastros/governanca?modo=lixeira" className={btnSecundario}>Lixeira</Link>
+          </AcaoAutorizada>
+          <Link href="/contratos" className={btnSecundario}>Ver contratos</Link>
+        </>}
       />
 
       <NavegacaoCadastros atual="inicio" />
-      {podeUnificar ? <Card nivel="info" className="mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"><div><h2 className="text-sm font-bold">Cadastros do Widesys e do Brisa</h2><p className="mt-1 max-w-2xl text-xs leading-relaxed text-tinta-suave">Consulte pessoas, imóveis e contratos ou revise possíveis cadastros duplicados.</p></div><div className="flex shrink-0 flex-wrap gap-2"><Link href="/cadastros/base-unificada" className={btnSecundario}>Abrir base unificada</Link><Link href="/unificacao?estado=PENDENTE" className={btnSecundario}>Revisar correspondências</Link></div></Card> : null}
+      {podeUnificar ? <Card nivel="info" className="mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"><div><h2 className="text-sm font-bold">Cadastros do Widesys e do Brisa</h2><p className="mt-1 max-w-2xl text-xs leading-relaxed text-tinta-suave">Consulte pessoas, imóveis e contratos em um só lugar.</p></div><div className="flex shrink-0 flex-wrap gap-2"><Link href="/cadastros/base-unificada" className={btnSecundario}>Abrir base unificada</Link></div></Card> : null}
 
       <div className="mb-2 flex items-end justify-between gap-3">
         <div>
@@ -80,7 +81,7 @@ export default async function PaginaCadastros() {
           href="/cadastros/imoveis-legado"
           icone="imoveis-legado"
           titulo="Imóveis do sistema anterior"
-          descricao="Revise referência, finalidade, situação e proprietários antes da conciliação operacional."
+          descricao="Consulte referência, finalidade, situação e proprietários."
           total={imoveisLegado}
           detalhe={`${imoveisLegadoDisponiveis} disponíveis na origem`}
         />
@@ -147,8 +148,7 @@ export default async function PaginaCadastros() {
             <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-tinta-suave">
               O empreendimento agrupa os imóveis. Cada contrato conecta um imóvel a um
               inquilino e define os valores usados nas cobranças mensais. Alterações aqui
-              atualizam as telas operacionais sem duplicar cadastros. A base do legado fica
-              separada até cada vínculo ser conferido, preservando a rastreabilidade.
+              atualizam as telas operacionais sem duplicar cadastros. Cada registro mantém a identificação da sua origem.
             </p>
           </div>
           <AcaoAutorizada permissao={["contratos.editar", "cadastros.sensiveis"]}><Link href="/contratos/novo" className="shrink-0 text-[12px] font-bold text-oliva-escura hover:underline">

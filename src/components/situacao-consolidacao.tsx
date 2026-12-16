@@ -4,6 +4,10 @@ type Situacao = Pick<LinhaUnificada, "estado" | "contabiliza" | "dominio" | "can
 
 /** Origem responde de onde veio; esta mensagem responde o efeito da decisão. */
 export function explicarConsolidacao(item: Situacao): string {
+  if (["PESSOA", "IMOVEL", "CONTRATO", "PARAMETRO"].includes(item.dominio)) {
+    if (item.estado === "PENDENTE") return "Sem vínculo confirmado com outro cadastro.";
+    if (item.estado === "REVISAR") return "O cadastro de origem mudou desde o último vínculo.";
+  }
   if (item.conferidoNaOrigem && ["PENDENTE", "REVISAR"].includes(item.estado)) return "O vínculo com outro registro do Brisa aguarda revisão. Ainda fora dos totais.";
   if (item.estado === "VINCULADO") return item.conferidoManualmente ? "Conferido e vinculado ao registro principal. Não soma novamente." : "Representado pelo registro principal. Não soma novamente.";
   if (item.estado === "QUARENTENA") return "Dados inconsistentes: confira a origem. Fora dos totais.";

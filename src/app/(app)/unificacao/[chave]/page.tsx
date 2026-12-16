@@ -3,7 +3,7 @@ import { exigirPaginaAcesso } from "@/lib/acesso/servidor";
 import { ConferenciaRegistro } from "@/components/conferencia-registro";
 import type { ParametrosUnificacao } from "@/components/unificacao-apresentacao";
 
-export const metadata = { title: "Conferir registro — Unificação — Brisa" };
+export const metadata = { title: "Detalhes do registro — Brisa" };
 export const dynamic = "force-dynamic";
 
 export default async function Pagina({ params, searchParams }: {

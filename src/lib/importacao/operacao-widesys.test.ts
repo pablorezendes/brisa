@@ -349,6 +349,50 @@ const semAusentes = {
   findMany: async () => [],
 };
 
+function fixturePagamentoComDiferenca(opcoes: {
+  titulo?: Record<string, unknown>;
+  baixa?: Record<string, unknown>;
+  movimento?: Record<string, unknown>;
+  semDetalhes?: boolean;
+  rotuloAmbiguo?: boolean;
+} = {}) {
+  const diretorio = fixtureOperacao();
+  alterarShard(diretorio, "pagar.json", (raiz) => {
+    const titulo = (raiz.records as Array<Record<string, unknown>>)[0];
+    titulo.fields = {
+      vencimento: "13-09-2026", data_pagamento: "12-09-2026", situacao: "Pago",
+      valor_devido: "300,00", valor_pago: "300,00",
+      "Valor Devido\nOrdenar Tabela por: Valor Devido": "300,00",
+      "Valor pago\nOrdenar Tabela por: Valor pago": "300,00",
+      ...opcoes.titulo,
+    };
+    titulo.baixas = [{
+      numero_lancamento: "pagamento-1", valor: "300,00", data_pagamento: "12-09-2026",
+      conta_rotulo: "Conta [Empresa]", ...opcoes.baixa,
+    }];
+    if (!opcoes.semDetalhes) titulo.details = [{ transport: "ajax.getDetalhesPagamento" }];
+  });
+  alterarShard(diretorio, "movimentos.json", (raiz) => {
+    const movimentos = raiz.records as Array<Record<string, unknown>>;
+    // Reutiliza o slot da fixture sem alterar as contagens assinadas.
+    movimentos[2].legacyId = "pagamento-1";
+    movimentos[2].fields = {
+      valor: "-308,00", "Valor\nOrdenar Tabela por: Valor": "-308,00",
+      data_lancamento: "12-09-2026", natureza: "Saída",
+      conta_id: "10", jform_conta_id_rotulo: "Conta (Empresa)",
+      ...opcoes.movimento,
+    };
+    if (opcoes.rotuloAmbiguo) {
+      Object.assign(movimentos[1].fields as object, { conta_id: "11", conta_rotulo: "Conta (Empresa)" });
+    }
+  });
+  alterarShard(diretorio, "receber.json", (raiz) => {
+    const titulo = (raiz.records as Array<Record<string, unknown>>)[0];
+    (titulo.baixas as unknown[]).pop();
+  });
+  return carregarPlanoOperacaoWidesys(diretorio);
+}
+
 describe("staging da operação Widesys", () => {
   it("considera baixas positivas completas quando capturou o transporte de detalhes", () => {
     const diretorio = fixtureOperacao();
@@ -1189,6 +1233,48 @@ describe("staging da operação Widesys", () => {
     expect(movimento?.quarentenaMotivo).toContain("MOVIMENTO_BAIXA_DATA_AUSENTE");
   });
 
+  it("preserva a quitação do título e a saída real distintas, com alerta persistido e sem criar ajuste", () => {
+    const plano = fixturePagamentoComDiferenca();
+    const titulo = plano.registros.find(r => r.escopo === "TITULO_PAGAR" && r.legadoId === "pagar-1");
+    const baixas = plano.registros.filter(r => r.escopo === "BAIXA_PAGAR");
+    const movimento = plano.registros.find(r => r.escopo === "MOVIMENTO" && r.legadoId === "pagamento-1");
+    expect(titulo).toMatchObject({
+      valorPago: 30_000, valorAberto: 0, situacaoNormalizada: "PAGO", juros: null, multa: null,
+    });
+    expect(baixas).toHaveLength(1);
+    expect(baixas[0]).toMatchObject({ valor: 30_000, contaBancariaLegadoId: "10" });
+    expect(movimento).toMatchObject({ valor: -30_800, natureza: "SAIDA" });
+    expect(plano.reconciliacao.MOVIMENTO).toMatchObject({
+      quantidade: 3, somaAceita: 34_200, divergenciasCaixa: { quantidade: 1, diferencaAbsoluta: 800 },
+    });
+    for (const registro of [titulo, baixas[0], movimento]) {
+      expect(registro?.statusImportacao).toBe("STAGING");
+      expect(JSON.parse(registro!.snapshot).derivados.alertaConciliacao).toMatchObject({
+        codigo: "VALOR_CAIXA_DIFERE_DA_BAIXA_NA_ORIGEM", diferencaCentavos: 800,
+      });
+    }
+  });
+
+  it.each([
+    ["conta divergente", { baixa: { conta_bancaria_id: "999" } }],
+    ["conta divergente no título", { titulo: { conta_bancaria_id: "999" } }],
+    ["conta truncada", { baixa: { conta_rotulo: "Conta..." } }],
+    ["rótulo ambíguo", { rotuloAmbiguo: true }],
+    ["pagamento não comprovado", { semDetalhes: true }],
+    ["baixa estornada", { baixa: { status: "Estornada" } }],
+    ["data divergente", { movimento: { data_lancamento: "13-09-2026" } }],
+    ["movimento em outra direção", { movimento: { natureza: "Entrada" } }],
+    ["grade de caixa divergente", { movimento: { valor: "-307,00" } }],
+    ["valor do detalhe ausente", { movimento: { valor: null } }],
+    ["grade de títulos divergente", { titulo: { valor_pago: "298,00" } }],
+    ["baixa divergente", { baixa: { valor: "299,99" } }],
+  ] as const)("mantém a quarentena na diferença de valor com %s", (_cenario, opcoes) => {
+    const plano = fixturePagamentoComDiferenca(opcoes);
+    expect(plano.reconciliacao.MOVIMENTO.divergenciasCaixa?.quantidade).toBe(0);
+    expect(plano.registros.find(r => r.escopo === "MOVIMENTO" && r.legadoId === "pagamento-1"))
+      .toMatchObject({ statusImportacao: "QUARENTENA" });
+  });
+
   it("aceita arredondamento máximo de um centavo entre baixa e movimento", () => {
     const diretorio = fixtureOperacao();
     alterarShard(diretorio, "receber.json", (raiz) => {
@@ -1822,7 +1908,43 @@ describe("staging da operação Widesys", () => {
     expect(consultasBaixa).toBe(2);
   });
 
-  it("não cria tombstones de baixas quando algum título não prova completude", async () => {
+  it("avalia a ausência de cada baixa pelo título coberto e preserva pais incompletos ou mais recentes", async () => {
+    const plano = carregarPlanoOperacaoWidesys(fixtureOperacao());
+    expect(plano.escoposBaixasCompletos).not.toContain("BAIXA_PAGAR");
+    const anterior = new Date("2026-09-15T12:00:00.000Z");
+    const posterior = new Date("2026-09-17T12:00:00.000Z");
+    const pais = [
+      { legadoId: "pagar-1" }, // valor pago explicitamente zero
+      { legadoId: "pagar-aberto-sem-saldo" }, // detalhes de pagamento incompletos
+      { legadoId: "pagar-ja-ausente", statusImportacao: "AUSENTE_NA_FONTE" },
+      { legadoId: "pagar-sumiu" },
+      { legadoId: "pagar-fora", vencimento: "2026-06-30" },
+      { legadoId: "pagar-mais-novo", ultimoItem: { lote: { capturadoEm: posterior } } },
+      { legadoId: "pagar-baixa-mais-nova" },
+    ].map(pai => ({
+      capturadoEm: anterior, statusImportacao: "STAGING", vencimento: "2026-09-11", ...pai,
+    }));
+    const filhas = pais.map(pai => ({
+      capturadoEm: anterior, statusImportacao: "STAGING", legadoId: "baixa-" + pai.legadoId,
+      tituloLegadoId: pai.legadoId, tituloEscopo: "TITULO_PAGAR",
+      ultimoItem: { lote: { capturadoEm: pai.legadoId === "pagar-baixa-mais-nova" ? posterior : anterior } },
+    }));
+    const prisma = {
+      contratoLegado: semAusentes, contratoParteLegado: semAusentes,
+      movimentoFinanceiroLegado: semAusentes,
+      tituloFinanceiroLegado: {
+        findMany: async ({ where }: { where: { escopo?: string } }) => where.escopo === "TITULO_PAGAR" ? pais : [],
+      },
+      baixaFinanceiraLegado: {
+        findMany: async ({ where }: { where: { escopo?: string } }) => where.escopo === "BAIXA_PAGAR" ? filhas : [],
+      },
+    } as unknown as PrismaClient;
+    const relatorio = await criarRelatorioDryRunComBancoOperacaoWidesys(prisma, plano);
+    expect(relatorio.porEscopo.BAIXA_PAGAR.ausentesMarcados).toBe(3);
+    expect(relatorio.porEscopo.BAIXA_RECEBER.ausentesMarcados).toBe(0);
+  });
+
+  it("não consulta baixas sem pais cobertos e comprovados", async () => {
     const carregado = carregarPlanoOperacaoWidesys(fixtureOperacao());
     const plano: PlanoOperacaoWidesys = {
       ...carregado,

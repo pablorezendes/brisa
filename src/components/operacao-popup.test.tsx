@@ -179,9 +179,9 @@ describe("popup financeiro integrado à lista SSR", () => {
     const itens = linhasEnviadasAoCliente(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar" }));
     expect(itens).toHaveLength(25);
     expect(itens[24].titulo).toBe("Título 24");
-    expect(itens[0].correspondencias).toBe(0);
+    expect(itens[0]).not.toHaveProperty("correspondencias");
     expect(JSON.stringify(itens)).not.toContain("SEGREDO");
-    expect(Object.keys(itens[0]).sort()).toEqual(["chave", "dominio", "titulo", "descricao", "origens", "papeis", "estado", "conferidoManualmente", "conferidoPorRegra", "conferidoNaOrigem", "cancelado", "informativo", "contabiliza", "correspondencias", "aviso", "impacto", "data", "competencia", "valor", "pago", "aberto", "natureza", "hrefDetalhe", "hrefCadastro", "exclusao", "rateio"].sort());
+    expect(Object.keys(itens[0]).sort()).toEqual(["chave", "dominio", "titulo", "descricao", "origens", "papeis", "estado", "conferidoManualmente", "conferidoPorRegra", "conferidoNaOrigem", "cancelado", "informativo", "contabiliza", "aviso", "impacto", "data", "competencia", "valor", "pago", "aberto", "natureza", "hrefDetalhe", "hrefCadastro", "exclusao", "rateio"].sort());
     expect(itens[0].rateio).toEqual({ origemChave: "WIDESYS:PAGAR:linha_0" });
   });
 
@@ -217,7 +217,7 @@ describe("popup financeiro integrado à lista SSR", () => {
     expect(itens[0]).toMatchObject({ valor: null, pago: null, aberto: null, natureza: null });
   });
 
-  it("a central sem domínio envia apenas as contagens exibidas no resumo", async () => {
+  it("a base cadastral envia apenas as contagens exibidas no resumo", async () => {
     const dados = lista();
     dados.resumo = {
       ...dados.resumo, ativos: 12, vinculados: 3, pendentes: 4, quarentena: 2,
@@ -225,10 +225,10 @@ describe("popup financeiro integrado à lista SSR", () => {
       abertoPendente: 345678, devidoPendente: 456789, pagoPendente: 111111,
     };
     mocks.listar.mockResolvedValue(dados);
-    const arvore = await OperacaoUnificada({ titulo: "Todos os registros", base: "/unificacao", central: true });
+    const arvore = await OperacaoUnificada({ titulo: "Base cadastral", base: "/cadastros/base-unificada" });
     expect(resumoEnviadoAoCliente(arvore)).toEqual({
       financeiro: false, movimento: false, fonteFinanceiraUnica: false, ativos: 12, vinculados: 3, pendentes: 4, quarentena: 2,
-      devido: 0, pago: 0, aberto: 0, entradas: 0, saidas: 0, abertoPendente: 0,
+      devido: 0, pago: 0, aberto: 0, entradas: 0, saidas: 0,
     });
   });
 

@@ -10,12 +10,12 @@ vi.mock("@/lib/consultas/unificacao", () => ({ listarUnificados: mocks.listar, l
 vi.mock("@/app/(app)/unificacao/actions", () => ({ sincronizarUnificacao: vi.fn(), sincronizarUnificacaoNaTela: vi.fn(), resolverUnificacao: vi.fn() }));
 vi.mock("@/app/(app)/unificacao/conferencia-lote-actions", () => ({ prepararConferenciaSelecionados: vi.fn(), conferirTitulosSelecionados: vi.fn() }));
 vi.mock("@/components/acao-autorizada", () => ({ AcaoAutorizada: () => null, podeExibirAcao: () => false }));
-vi.mock("@/components/link-governanca", () => ({ LinkGovernanca: () => null }));
 vi.mock("@/components/excluir-registro-link", () => ({ ExcluirRegistroLink: () => null, ExcluirUnificadoLink: ({ registro }: { registro: Pick<LinhaUnificada, "chave"> }) => <span data-revisao-exclusao={registro.chave}>Excluir da plataforma</span> }));
-vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("ACESSO_NEGADO"); }, useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); }, notFound: () => { throw new Error("ACESSO_NEGADO"); }, useRouter: () => ({ replace: vi.fn() }) }));
 
 import { EstadoUnificado, OperacaoUnificada, OrigensUnificadas } from "./operacao-unificada";
 import { explicarConsolidacao } from "./situacao-consolidacao";
+import AntigaCentral from "@/app/(app)/unificacao/page";
 import PaginaDetalhe from "@/app/(app)/unificacao/[chave]/page";
 
 function registro(extras: Partial<LinhaUnificada> = {}): LinhaUnificada {
@@ -93,6 +93,25 @@ describe("origem e situação são informações diferentes", () => {
     expect(html).toContain('name="origem"');
     expect(html).toContain(">Brisa<");
     expect(html).not.toMatch(/planilha|excel/i);
+  });
+  it("redireciona o endereço da antiga central para a base de cadastros, mantendo as permissões", async () => {
+    await expect(AntigaCentral()).rejects.toThrow("REDIRECT:/cadastros/base-unificada");
+    expect(mocks.pagina).toHaveBeenCalledWith("/unificacao");
+    expect(mocks.permissao).toHaveBeenCalledWith("cadastros.sensiveis", { global: true });
+    expect(mocks.listar).not.toHaveBeenCalled();
+  });
+  it("mantém a consulta cadastral e a exclusão sem oferecer comparação ou decisões", async () => {
+    const pessoa = registro({ dominio: "PESSOA", chave: "WIDESYS:PESSOA:1", origem: "WIDESYS", origens: ["WIDESYS"], estado: "PENDENTE", conferidoNaOrigem: true, campos: { nome: { rotulo: "Nome", valor: "Exemplo" }, taxa: { rotulo: "Restrito", valor: "SEGREDO" } } });
+    mocks.listar.mockResolvedValue({ ...lista(), sincronizado: false, itens: [pessoa] });
+    mocks.detalhe.mockResolvedValue({ registro: pessoa, fontes: [pessoa], candidatos: [], historico: [], baixas: [] });
+    const listaHtml = renderToStaticMarkup(await OperacaoUnificada({ titulo: "Pessoas", base: "/cadastros/pessoas", dominio: "PESSOA" }));
+    expect(listaHtml).toContain("Ver detalhes");
+    expect(listaHtml).not.toMatch(/Revisar e resolver|Reanalisar|Resolver duplicidades|Decisões a revisar|precisam de conferência|Vínculo a revisar/);
+    const detalhe = renderToStaticMarkup(await PaginaDetalhe({ params: Promise.resolve({ chave: pessoa.chave }), searchParams: Promise.resolve({ buscarDestino: "outro" }) }));
+    expect(mocks.detalhe).toHaveBeenCalledWith(pessoa.chave, "");
+    expect(detalhe).toContain("Exemplo");
+    expect(detalhe).toContain("Excluir da plataforma");
+    expect(detalhe).not.toMatch(/SEGREDO|Comparar|justificativa|Qual decisão tomar/);
   });
   it("mostra a origem e a inclusão do título do Widesys sem indicar conferência manual", async () => {
     mocks.acesso.mockResolvedValue({ usuarioId: "teste", perfil: "FINANCEIRO", ativo: true, global: true, regras: [], permissoes: ["financeiro.ver", "unificacao.ver", "cadastros.sensiveis"] });

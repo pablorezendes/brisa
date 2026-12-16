@@ -56,7 +56,6 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
           { tipo: "link", href: "/cadastros/unidades", rotulo: "Imóveis e unidades", icone: "unidades" },
           { tipo: "link", href: "/cadastros/locatarios", rotulo: "Inquilinos", icone: "locatarios" },
           { tipo: "link", href: "/contratos", rotulo: "Contratos", icone: "contratos" },
-          { tipo: "link", href: "/cadastros/governanca", rotulo: "Revisar e corrigir cadastros", icone: "conciliacao" },
         ],
       },
       {

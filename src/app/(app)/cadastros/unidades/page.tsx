@@ -3,7 +3,6 @@ import { podeExibirAcao } from "@/components/acao-autorizada";
 import { filtroGovernanca } from "@/lib/governanca/filtros";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import type { Prisma } from "@prisma/client";
 import { Badge, Card, PageHeader, btnPrimario, btnSecundario, inputBase } from "@/components/ui";
 import { prisma } from "@/lib/db";
@@ -212,7 +211,7 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
             {editando ? (
               <div id="orientacao-troca-empreendimento" className="space-y-2 rounded-lg bg-[#f5f7f7] px-3 py-2 text-[11px] leading-relaxed text-tinta-suave md:col-span-full 2xl:mt-3.5">
                 <p>Você pode trocar o empreendimento mesmo com contratos. Contratos e recebimentos, inclusive anteriores, acompanharão o imóvel, sem duplicar cadastros ou alterar valores.</p>
-                <p>O acesso seguirá as permissões da carteira de destino. Fechamentos já concluídos não serão alterados. Correspondências conciliadas podem precisar de nova conferência.</p>
+                <p>O acesso seguirá as permissões da carteira de destino. Fechamentos já concluídos não serão alterados.</p>
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2 pt-0.5 xl:self-end 2xl:mt-3.5">
@@ -333,7 +332,6 @@ export default async function PaginaUnidades({ searchParams }: { searchParams: S
                             >
                               Editar
                             </Link>}
-                            <LinkGovernanca tipo="UNIDADE" id={unidade.id} />
                             <ExcluirRegistroLink tipo="UNIDADE" origemId={unidade.id} />
                             {podeEditar && (unidade.ativo && unidade._count.contratos > 0 ? (
                               <button

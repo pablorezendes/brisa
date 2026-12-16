@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui";
 
 /** Apresentação pura: não importa sessão, banco nem política de autorização. */
 export const ESTADOS_UNIFICACAO: Record<EstadoUnificacao, string> = {
-  ATIVO: "Disponível / incluído", PENDENTE: "Aguardando conferência", VINCULADO: "Vinculado ao principal", QUARENTENA: "Dado inconsistente", REVISAR: "Revisar decisão", AUSENTE: "Ausente na origem",
+  ATIVO: "Disponível / incluído", PENDENTE: "Sem vínculo confirmado", VINCULADO: "Vinculado ao principal", QUARENTENA: "Dado inconsistente", REVISAR: "Vínculo desatualizado", AUSENTE: "Ausente na origem",
 };
 
 export function registroConferido(item: Pick<LinhaUnificada, "estado" | "conferidoManualmente" | "conferidoPorRegra">) {
@@ -24,7 +24,7 @@ export function EstadoUnificado({ item }: { item: Pick<LinhaUnificada, "estado">
       : "Disponível"}</Badge>;
   }
   if (item.estado === "VINCULADO" && conferido) return <Badge nivel="otimo">Conferido · vinculado</Badge>;
-  const rotulo = item.conferidoNaOrigem && ["PENDENTE", "REVISAR"].includes(item.estado)
+  const rotulo = item.conferidoNaOrigem && ["RECEBER", "PAGAR", "MOVIMENTO"].includes(item.dominio ?? "") && ["PENDENTE", "REVISAR"].includes(item.estado)
     ? "Vínculo a revisar"
     : ESTADOS_UNIFICACAO[item.estado];
   return <Badge nivel={item.estado === "VINCULADO" ? "info" : item.estado === "QUARENTENA" ? "critico" : "atencao"}>{rotulo}</Badge>;

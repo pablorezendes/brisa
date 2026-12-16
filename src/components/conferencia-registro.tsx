@@ -1,21 +1,15 @@
 import { acessoAtual, exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import { randomUUID } from "node:crypto";
-import { podeExibirAcao } from "@/components/acao-autorizada";
 import Link from "next/link";
-import Form from "next/form";
 import { ExcluirUnificadoLink } from "@/components/excluir-registro-link";
-import { BotaoUnificacao } from "@/components/botao-unificacao";
 import { notFound } from "next/navigation";
 import { Card, Dinheiro, PageHeader, Sigilo, btnPrimario, btnSecundario, inputBase } from "@/components/ui";
-import { EstadoUnificado, OrigensUnificadas, dataUnificada, exigirPerfilUnificacao, hrefUnificacao, mensagemUnificacao, motivoUnificacao, primeiroParametro, type ParametrosUnificacao } from "@/components/unificacao-apresentacao";
+import { EstadoUnificado, OrigensUnificadas, dataUnificada, exigirPerfilUnificacao, hrefUnificacao, motivoUnificacao, type ParametrosUnificacao } from "@/components/unificacao-apresentacao";
 import { detalheUnificado } from "@/lib/consultas/unificacao";
 import { ROTULOS_DOMINIO, type CampoFonte, type FonteUnificacao, type LinhaUnificada } from "@/lib/unificacao/tipos";
-import { resolverUnificacao, resolverUnificacaoNaTela } from "@/app/(app)/unificacao/actions";
 import { origensDoRegistro } from "@/lib/unificacao/origens";
-import { ImpactoConsolidacao } from "@/components/situacao-consolidacao";
 import { carteiraIrrestrita, pode } from "@/lib/acesso/politica";
-import { FormularioNaTela } from "@/components/formulario-na-tela";
-import { CamposRegistroConferencia, ComparacaoCamposConferencia } from "@/components/campos-conferencia";
+import { CamposRegistroConferencia } from "@/components/campos-conferencia";
 import { FormularioLancamentoManual } from "@/components/formulario-lancamento-manual";
 import { registrarBaixaRecebimentoManual, registrarBaixaRecebimentoWidesys } from "@/app/(app)/recebimentos/novo/actions";
 import { hojeISO } from "@/lib/dominio/periodo";
@@ -62,34 +56,7 @@ function detalhesFinanceiros({ registro, baixas, rota, contextual, excluir, acao
   </div>;
 }
 
-function Comparacao({ registro, destino }: { registro: FonteUnificacao; destino: FonteUnificacao }) {
-  const campos = [...new Set([...Object.keys(registro.campos), ...Object.keys(destino.campos)])]
-    .filter(chave => Boolean(registro.campos[chave] && campoVisivel(registro, chave) || destino.campos[chave] && campoVisivel(destino, chave)));
-  return <div className="min-w-0 overflow-hidden rounded-lg border border-contorno">
-    <div className="grid gap-3 border-b border-contorno bg-slate-50/60 p-4 sm:grid-cols-2">
-      <div className="min-w-0"><p className="mb-2 break-words text-xs font-semibold">Este registro · {registro.titulo}</p><OrigensUnificadas origens={origensDoRegistro(registro)} /></div>
-      <div className="min-w-0"><p className="mb-2 break-words text-xs font-semibold">Principal que será mantido · {destino.titulo}</p><OrigensUnificadas origens={origensDoRegistro(destino)} /></div>
-    </div>
-    <ComparacaoCamposConferencia campos={campos.map(chave => ({ chave, a: registro.campos[chave] && campoVisivel(registro, chave) ? campoProjetado(registro.campos[chave]) : null, b: destino.campos[chave] && campoVisivel(destino, chave) ? campoProjetado(destino.campos[chave]) : null }))} />
-  </div>;
-}
-function FormularioDecisao({ registro, acao, destino, contexto }: { registro: LinhaUnificada; acao: "VINCULAR" | "DISTINTO" | "REABRIR"; destino?: LinhaUnificada; contexto?: ContextoConferencia }) {
-  const vincular = acao === "VINCULAR";
-  const campos = <>
-    <input type="hidden" name="chave" value={registro.chave} /><input type="hidden" name="versao" value={registro.versao} /><input type="hidden" name="acao" value={acao} /><input type="hidden" name="hashFonte" value={registro.hash} />
-    {contexto ? <input type="hidden" name="retornoContexto" value={contexto.hrefDetalhe} /> : null}
-    {destino ? <><input type="hidden" name="destinoChave" value={destino.chave} /><input type="hidden" name="hashDestino" value={destino.hash} /></> : null}
-    <p className="text-xs leading-relaxed text-tinta">{vincular ? <>Vincular <strong>{registro.titulo}</strong> ao registro <strong>{destino?.titulo}</strong>. Os valores do registro principal prevalecem e a fonte acrescenta contexto. Esta ocorrência deixa de contar separadamente, sem apagar nenhuma linha de origem.</> : acao === "DISTINTO" ? "Confirmar que este registro representa uma ocorrência diferente. Ele permanece independente; quando financeiro, válido e não cancelado nem informativo, entra nos totais." : "Reabrir esta decisão para uma nova análise das fontes e correspondências."}</p>
-    <label className="block text-xs font-semibold text-tinta-suave">Justificativa<textarea name="justificativa" minLength={8} maxLength={500} required rows={2} className={`${inputBase} mt-1 w-full`} placeholder="Descreva a evidência conferida: documento, contrato, competência ou referência." /></label>
-    <label className="flex items-start gap-2 text-xs text-tinta"><input type="checkbox" name="confirmar" value="sim" required className="mt-0.5" /><span>{vincular ? "Conferi a comparação e confirmo que são o mesmo registro." : acao === "DISTINTO" ? "Conferi as correspondências e confirmo que é um registro diferente." : "Confirmo a reabertura para revisão."}</span></label>
-    <BotaoUnificacao className={btnPrimario}>{vincular ? "São o mesmo registro · confirmar vínculo" : acao === "DISTINTO" ? "São registros diferentes · confirmar" : "Reabrir decisão"}</BotaoUnificacao>
-  </>;
-  const className = "mt-4 space-y-3 rounded-lg border border-contorno bg-slate-50/60 p-4";
-  return contexto
-    ? <FormularioNaTela key={`${registro.chave}:${acao}:${destino?.chave ?? ""}`} action={resolverUnificacaoNaTela} className={className}>{campos}</FormularioNaTela>
-    : <form action={resolverUnificacao} className={className}>{campos}</form>;
-}
-export async function ConferenciaRegistro({ chave, parametros: sp = {}, contexto }: {
+export async function ConferenciaRegistro({ chave, contexto }: {
   chave: string;
   parametros?: ParametrosUnificacao;
   contexto?: ContextoConferencia;
@@ -98,26 +65,11 @@ export async function ConferenciaRegistro({ chave, parametros: sp = {}, contexto
   await exigirPermissaoAcesso("cadastros.sensiveis", { global: true });
   await exigirPerfilUnificacao();
   const acesso = await acessoAtual();
-  const podeEditar = podeExibirAcao(acesso, { permissao: ["unificacao.editar", "pagamentos.conciliar"], perfis: ["ADMINISTRADOR", "FINANCEIRO"] });
   const rotaFinanceira = ROTAS_FINANCEIRAS[chave.split(":")[1]];
-  const buscaDestino = rotaFinanceira ? "" : (primeiroParametro(sp.buscarDestino) ?? "").slice(0, 120);
-  const detalhe = await detalheUnificado(chave, buscaDestino);
+  const detalhe = await detalheUnificado(chave, "");
   if (!detalhe) notFound();
-  const { registro, candidatos, fontes, historico, baixas } = detalhe;
+  const { registro, historico, baixas } = detalhe;
   if (contexto && !["RECEBER", "PAGAR"].includes(registro.dominio)) notFound();
-  const destinoSelecionado = candidatos.find((c) => c.chave === primeiroParametro(sp.destino));
-  const podeResolver = podeEditar && ["PENDENTE", "REVISAR", "ATIVO"].includes(registro.estado) && registro.qualidade === "OK";
-  const podeDistinguir = podeEditar && ["PENDENTE", "REVISAR", "ATIVO"].includes(registro.estado) && registro.qualidade === "OK";
-  const urlDetalhe = new URL(contexto?.hrefDetalhe ?? hrefUnificacao(registro.chave), "http://brisa.local");
-  const parametrosBusca = [...urlDetalhe.searchParams.entries()].filter(([nome]) => !["buscarDestino", "destino", "ok", "erro"].includes(nome));
-  const hrefComparacao = (destino: string) => {
-    const url = new URL(urlDetalhe);
-    url.searchParams.set("destino", destino);
-    url.searchParams.set("buscarDestino", buscaDestino);
-    url.searchParams.delete("ok");
-    url.searchParams.delete("erro");
-    return `${url.pathname}?${url.searchParams}#comparacao`;
-  };
   const podeExcluir = acesso.perfil === "ADMINISTRADOR" && carteiraIrrestrita(acesso) && pode(acesso, "governanca.editar");
   const excluir = contexto
     ? contexto.hrefExcluir && podeExcluir && !registro.baixaLocalWidesys ? <Link prefetch={false} href={contexto.hrefExcluir} scroll={false} className={`${btnSecundario} text-erro`}>Excluir da plataforma</Link> : null
@@ -159,17 +111,32 @@ export async function ConferenciaRegistro({ chave, parametros: sp = {}, contexto
           : undefined;
     return detalhesFinanceiros({ registro, baixas: baixas.filter(baixa => baixa.origem === "WIDESYS" || (baixa.dominio === "BAIXA_RECEBER" && baixa.lancamentoManual)), rota: rotaFinanceira, contextual: Boolean(contexto), excluir, acao, priorizarBaixa: contexto?.priorizarBaixa });
   }
-  return <div className="min-w-0">
-    {contexto ? <header className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-contorno pb-4"><div className="min-w-0 flex-1"><p className="text-[10px] font-semibold uppercase tracking-wide text-tinta-suave">{ROTULOS_DOMINIO[registro.dominio]} · Conferência na própria tela</p><h2 className="mt-1 break-words text-lg font-bold">{registro.titulo}</h2><p className="mt-1 break-words text-xs leading-relaxed text-tinta-suave">{registro.descricao}</p></div>{excluir}</header> : <PageHeader titulo={registro.titulo} descricao={`${ROTULOS_DOMINIO[registro.dominio]} · ${registro.descricao}`} acoes={<><Link prefetch={false} href="/unificacao" className={btnSecundario}>Voltar à conferência</Link>{registro.href ? <Link prefetch={false} href={registro.href} className={btnPrimario}>Abrir cadastro / lançamento</Link> : null}{excluir}</>} />}
-    {primeiroParametro(sp.erro) ? <Card nivel="critico" className="mb-4 p-4 text-sm">{primeiroParametro(sp.erro)}</Card> : null}{primeiroParametro(sp.ok) ? <Card nivel="otimo" className="mb-4 p-4 text-sm">{mensagemUnificacao(primeiroParametro(sp.ok)!)}</Card> : null}
-    <Card className="mb-5 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="mb-2 text-xs font-semibold text-tinta-suave">De onde veio</h2><OrigensUnificadas origens={origensDoRegistro(registro)} /></div><div><h2 className="mb-2 text-xs font-semibold text-tinta-suave">Situação atual</h2><EstadoUnificado item={registro} /></div></div><ImpactoConsolidacao item={registro} className="mt-4" /><p className="mt-2 text-xs text-tinta-suave">A situação acima é o tratamento atual na consulta, não um comprovante de pagamento nem de auditoria manual. Para verificar conferências anteriores, consulte o histórico abaixo.</p>{registro.avisos.length || registro.divergencias.length ? <ul className="mt-3 space-y-1 text-xs text-amber-800">{[...new Set([...registro.avisos, ...registro.divergencias])].map((aviso) => <li key={aviso}>{motivoUnificacao(aviso)}</li>)}</ul> : null}</Card>
-    <div className="mb-5 grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Card className="p-5"><h2 className="text-sm font-bold">1. Confira este registro</h2><CamposRegistroConferencia campos={Object.entries(registro.campos).filter(([chave]) => campoVisivel(registro, chave)).map(([chave, campo]) => ({ chave, campo: campoProjetado(campo) }))} /></Card>
-      <Card className="min-w-0 p-5"><h2 className="text-sm font-bold">Qual decisão tomar?</h2><ol className="mt-3 list-decimal space-y-3 pl-4 text-xs leading-relaxed text-tinta-suave"><li>Compare a identificação, a referência do imóvel ou contrato, a competência e os valores das duas fontes.</li><li>Se for a mesma ocorrência, escolha o registro principal e confirme o vínculo. Os valores atuais do principal prevalecem.</li><li>Se as evidências mostrarem ocorrências diferentes, confirme “registro distinto”. Nome e valor, sozinhos, não comprovam identidade.</li></ol>{registro.qualidade !== "OK" ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Este registro tem uma inconsistência ou ausência na origem. Confira a captura e corrija a origem antes de incluí-lo no consolidado.</p> : null}{podeDistinguir ? <details className="mt-4 border-t border-contorno pt-4"><summary className="cursor-pointer text-xs font-semibold text-oliva-escura">Conferi: é um registro independente</summary><FormularioDecisao registro={registro} acao="DISTINTO" contexto={contexto} /></details> : null}{podeEditar && (registro.estado === "VINCULADO" || historico.length) ? <details className="mt-4 border-t border-contorno pt-4"><summary className="cursor-pointer text-xs font-semibold text-tinta-suave">Reabrir decisão anterior</summary><FormularioDecisao registro={registro} acao="REABRIR" contexto={contexto} /></details> : null}</Card>
-    </div>
-    <Card className="mb-5 min-w-0 p-5"><h2 className="text-sm font-bold">2. Encontre o registro já existente</h2><p className="mt-1 text-xs text-tinta-suave">As sugestões são pistas, não duplicatas confirmadas. Busque pelo nome ou referência e abra a comparação antes de decidir.</p><Form prefetch={false} action={urlDetalhe.pathname} scroll={false} className="mt-3 flex flex-wrap gap-2">{parametrosBusca.map(([nome, valor], indice) => <input key={`${nome}-${indice}`} type="hidden" name={nome} value={valor} />)}<label className="min-w-0 flex-1"><span className="sr-only">Buscar registro principal</span><input name="buscarDestino" defaultValue={buscaDestino} className={`${inputBase} w-full`} placeholder="Nome ou referência do registro principal" /></label><button className={btnSecundario}>Buscar para comparar</button></Form>{candidatos.length ? <div className="mt-4 grid gap-3 md:grid-cols-2">{candidatos.map((candidato) => <div key={candidato.chave} className="min-w-0 rounded-lg border border-contorno p-4"><div className="mb-2 flex flex-wrap gap-2"><OrigensUnificadas origens={origensDoRegistro(candidato)} /><EstadoUnificado item={candidato} /></div><h3 className="break-words text-sm font-semibold">{candidato.titulo}</h3><p className="mt-1 break-words text-xs text-tinta-suave">{candidato.descricao}</p><p className="mt-2 text-[11px] text-tinta-suave">{registro.candidatos.find((c) => c.chave === candidato.chave)?.motivos.map(motivoUnificacao).join(" · ") ?? "Resultado de busca · identidade a conferir"}</p><Link prefetch={false} href={hrefComparacao(candidato.chave)} scroll={false} className={`${btnSecundario} mt-3`}>Comparar lado a lado</Link></div>)}</div> : <p className="mt-4 text-sm text-tinta-suave">Nenhum registro encontrado. Busque por outra referência ou confira se são ocorrências distintas.</p>}</Card>
-    {destinoSelecionado ? <Card className="mb-5 min-w-0 p-5" ><section id="comparacao" tabIndex={-1}><h2 className="mb-1 text-sm font-bold">3. Confira o principal antes de confirmar</h2><p className="mb-4 text-xs text-tinta-suave">Principal proposto: {destinoSelecionado.titulo}. Seus valores serão mantidos; este registro não somará uma segunda vez. Diferenças estão destacadas e nenhum campo será sobrescrito por esta vinculação.</p><Comparacao registro={registro} destino={destinoSelecionado} />{podeResolver ? <FormularioDecisao registro={registro} destino={destinoSelecionado} acao="VINCULAR" contexto={contexto} /> : null}</section></Card> : null}
-    {fontes.length > 1 ? <Card className="mb-5 p-5"><h2 className="mb-4 text-sm font-bold">Fontes preservadas neste registro</h2><div className="space-y-4">{fontes.filter((f) => f.chave !== registro.chave).map((fonte) => <div key={fonte.chave}><p className="mb-2 text-xs font-semibold">{fonte.titulo}</p><div className="mb-3"><OrigensUnificadas origens={origensDoRegistro(fonte)} /></div><Comparacao registro={fonte} destino={registro} /></div>)}</div></Card> : null}
-    <Card className="p-5"><h2 className="text-sm font-bold">Histórico de decisões</h2>{historico.length ? <ol className="mt-4 space-y-3">{historico.map((h, i) => <li key={i} className="border-l-2 border-contorno pl-4"><p className="text-xs font-semibold">{({ VINCULAR: "Vínculo confirmado", DISTINTO: "Registro distinto confirmado", REABRIR: "Decisão reaberta", CONFERIR_ORIGEM_WIDESYS: "Origem conferida no Widesys" } as Record<string, string>)[h.acao] ?? h.acao} · {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(h.criadoEm)}</p>{h.acao !== "CONFERIR_ORIGEM_WIDESYS" && <p className="mt-1 text-xs text-tinta-suave">{h.justificativa}</p>}</li>)}</ol> : <p className="mt-3 text-xs text-tinta-suave">Ainda não há decisão manual registrada para este item. Ele pode estar disponível por uma regra automática.</p>}</Card>
+  return <div className="min-w-0 space-y-4">
+    <PageHeader titulo={registro.titulo} descricao={`${ROTULOS_DOMINIO[registro.dominio]} · ${registro.descricao}`} acoes={<>
+      <Link prefetch={false} href={`/cadastros/base-unificada?dominio=${registro.dominio}`} className={btnSecundario}>Voltar à lista</Link>
+      {registro.href && <Link prefetch={false} href={registro.href} className={btnPrimario}>Abrir cadastro</Link>}
+      {excluir}
+    </>} />
+    <Card className="p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <OrigensUnificadas origens={origensDoRegistro(registro)} />
+        <EstadoUnificado item={registro} />
+      </div>
+      <CamposRegistroConferencia campos={Object.entries(registro.campos)
+        .filter(([chave]) => campoVisivel(registro, chave))
+        .map(([chave, campo]) => ({ chave, campo: campoProjetado(campo) }))} />
+    </Card>
+    {historico.length > 0 && <Card className="p-5">
+      <h2 className="text-sm font-bold">Histórico do cadastro</h2>
+      <ol className="mt-4 space-y-3">{historico.map((h, i) =>
+        <li key={i} className="border-l-2 border-contorno pl-4">
+          <p className="text-xs font-semibold">
+            {({ VINCULAR: "Vínculo confirmado", DISTINTO: "Registro distinto confirmado", REABRIR: "Decisão reaberta", CONFERIR_ORIGEM_WIDESYS: "Origem conferida no Widesys" } as Record<string, string>)[h.acao] ?? h.acao}
+            {" · "}{new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(h.criadoEm)}
+          </p>
+          {h.acao !== "CONFERIR_ORIGEM_WIDESYS" && <p className="mt-1 text-xs text-tinta-suave">{h.justificativa}</p>}
+        </li>
+      )}</ol>
+    </Card>}
   </div>;
 }

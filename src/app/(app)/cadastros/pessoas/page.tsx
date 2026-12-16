@@ -1,7 +1,6 @@
 import { exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import { OperacaoUnificada, podeAcessarUnificacao } from "@/components/operacao-unificada";
 import { Badge, Card, Kpi, PageHeader, Sigilo, btnSecundario, inputBase } from "@/components/ui";
 import { IconeMenu } from "@/components/icones-menu";
@@ -79,9 +78,9 @@ function qualidadeCadastro(item: {
     return { rotulo: "Completo", cor: "verde" as const, detalhe: "Identificação, contato e endereço presentes" };
   }
   if (identificacao && (contato || localizacao)) {
-    return { rotulo: "Parcial", cor: "ambar" as const, detalhe: "Há dados úteis, mas o cadastro merece revisão" };
+    return { rotulo: "Parcial", cor: "ambar" as const, detalhe: "Algumas informações não foram preenchidas" };
   }
-  return { rotulo: "Revisar", cor: "vermelho" as const, detalhe: "Faltam dados essenciais para contato ou identificação" };
+  return { rotulo: "Incompleto", cor: "vermelho" as const, detalhe: "Faltam dados essenciais para contato ou identificação" };
 }
 
 function hrefFiltro(q: string, papel: PapelFiltro) {
@@ -321,7 +320,6 @@ export default async function PaginaPessoas({
                         <td><Badge cor="azul">Widesys</Badge></td>
                         <td className="text-right">
                           <Link href={`/cadastros/pessoas/${item.id}`} className="text-[11px] font-bold text-oliva-escura hover:underline">Detalhes →</Link>
-                          <LinkGovernanca tipo="PESSOA" id={item.id} />
                           <ExcluirRegistroLink tipo="PESSOA" origemId={item.id} />
                         </td>
                       </tr>

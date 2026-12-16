@@ -22,6 +22,7 @@ export type ReconciliacaoEscopoWidesys = {
   somaValorPago: number;
   somaMovimentos: number;
   somaBaixas: number;
+  divergenciasCaixa?: { quantidade: number; diferencaAbsoluta: number };
 };
 
 export type ResumoLoteOperacaoWidesys = {
@@ -91,6 +92,14 @@ export function interpretarResumoLoteOperacao(
       seguro[campo] = campo === "quantidade" || campo === "quarentena"
         ? inteiroNaoNegativo(item[campo])
         : numeroSeguro(item[campo]);
+    }
+    const caixa = escopo === "MOVIMENTO" && objeto(item.divergenciasCaixa);
+    if (caixa) {
+      const quantidade = inteiroNaoNegativo(caixa.quantidade);
+      const diferencaAbsoluta = inteiroNaoNegativo(caixa.diferencaAbsoluta);
+      if (quantidade > 0 && quantidade <= seguro.quantidade && diferencaAbsoluta > 0) {
+        seguro.divergenciasCaixa = { quantidade, diferencaAbsoluta };
+      }
     }
     reconciliacao[escopo] = seguro;
   }

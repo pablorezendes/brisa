@@ -23,6 +23,14 @@ beforeEach(() => {
   mocks.pathname.mockReturnValue("/financeiro");
 });
 
+it("mantém cadastros e contratos sem o atalho para revisar e corrigir cadastros", () => {
+  mocks.pathname.mockReturnValue("/cadastros");
+  const html = renderizar();
+  expect(html).toContain('href="/cadastros"');
+  expect(html).toContain('href="/contratos"');
+  expect(html).not.toMatch(/Revisar e corrigir cadastros|href="\/cadastros\/governanca/);
+});
+
 describe("menu financeiro por tarefa", () => {
   it("destaca seis caminhos do dia a dia e mantém comissões próprias para o administrador", () => {
     const html = renderizar();

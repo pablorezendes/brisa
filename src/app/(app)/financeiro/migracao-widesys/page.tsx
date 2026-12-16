@@ -12,7 +12,7 @@ import {
   btnSecundario,
   inputBase,
 } from "@/components/ui";
-import { dadosAuditoriaOperacaoWidesys } from "@/lib/consultas/operacao-widesys";
+import { dadosAuditoriaOperacaoWidesys, saldosDaCaptura } from "@/lib/consultas/operacao-widesys";
 import { perfilAtual } from "@/lib/autorizacao";
 import type { EscopoOperacaoWidesys } from "@/lib/dominio/auditoria-widesys";
 import type { Nivel } from "@/lib/dominio/semaforo";
@@ -150,6 +150,11 @@ export default async function PaginaAuditoriaWidesys({
   });
   const lote = dados.lote;
   const nivelAtual = lote ? nivelLote(lote.status) : "neutro";
+  const movimentos = dados.escopos.find(linha => linha.escopo === "MOVIMENTO");
+  const exibirCaixa = perfil === "ADMINISTRADOR" && lote && lote.concluidoEm &&
+    ["CONCLUIDO", "QUARENTENA"].includes(lote.status) && lote.totalProcessado === lote.totalEsperado &&
+    lote.escoposCobertos.includes("MOVIMENTO");
+  const saldos = exibirCaixa && movimentos ? await saldosDaCaptura(lote, movimentos) : null;
 
   return (
     <div>
@@ -230,6 +235,52 @@ export default async function PaginaAuditoriaWidesys({
           ajuda="Contas a pagar aceitas no staging, vencidas e ainda abertas. Quarentena e cobranças contra inquilinos não entram neste indicador."
         />
       </div>
+
+      {exibirCaixa && (
+        <Card className="mb-4 overflow-hidden">
+          <div className="border-b border-contorno px-5 py-4">
+            <h2 className="text-[15px] font-bold text-tinta">Saldos por conta no Widesys</h2>
+            {saldos ? (
+              <p className="mt-1 text-xs text-tinta-suave">
+                {saldos.de ? "De " + formatarData(saldos.de) : "Desde o saldo inicial"} até {formatarData(saldos.ate)}, no horário da captura.
+                {" "}O saldo usa os movimentos de caixa importados. As baixas não são somadas novamente.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-tinta-suave">Saldo indisponível. Há movimentos pendentes ou faltam dados da mesma captura para calcular o saldo com segurança.</p>
+            )}
+            {lote.divergenciasCaixa && (
+              <p className="mt-2 text-xs font-semibold text-tinta">
+                Em {lote.divergenciasCaixa.quantidade} movimento(s), a diferença entre o caixa e a baixa soma{" "}
+                <Sigilo><Dinheiro centavos={lote.divergenciasCaixa.diferencaAbsoluta} /></Sigilo>.
+                {" "}Mantivemos o valor da baixa no título e o da movimentação no caixa.
+              </p>
+            )}
+          </div>
+          {saldos && (
+            <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Saldos por conta" tabIndex={0}>
+              <table className="tabela">
+                <thead><tr>
+                  <th>Conta</th><th className="text-right">Movimentos</th>
+                  <th className="text-right">{saldos.de ? "Saldo anterior" : "Saldo inicial"}</th>
+                  <th className="text-right">Entradas</th><th className="text-right">Saídas</th>
+                  <th className="text-right">Saldo calculado</th>
+                </tr></thead>
+                <tbody>
+                  {[...saldos.contas, { ...saldos.consolidado, id: null, nome: "Total" }].map(c => (
+                    <tr key={c.id ?? "total"} className={c.id === null ? "font-bold" : ""}>
+                      <td>{c.nome}</td><td className="text-right">{c.quantidade}</td>
+                      <td className="text-right"><Sigilo><Dinheiro centavos={c.anterior} /></Sigilo></td>
+                      <td className="text-right"><Sigilo><Dinheiro centavos={c.entradas} /></Sigilo></td>
+                      <td className="text-right"><Sigilo><Dinheiro centavos={c.saidas} /></Sigilo></td>
+                      <td className="text-right"><Sigilo><Dinheiro centavos={c.anterior + c.entradas - c.saidas} destaque /></Sigilo></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       <Card className="mb-4 overflow-hidden">
         <div className="border-b border-contorno px-5 py-4">

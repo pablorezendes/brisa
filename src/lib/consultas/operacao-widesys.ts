@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { calcularSaldosWidesys } from "@/lib/dominio/saldos-widesys";
 import {
   ESCOPOS_OPERACAO_WIDESYS,
   interpretarResumoLoteOperacao,
@@ -29,6 +30,42 @@ export type LinhaEscopoAuditoria = {
 };
 
 type LinhaMutavel = LinhaEscopoAuditoria;
+
+const diaLocal = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" });
+
+export async function saldosDaCaptura(
+  lote: { id: string; capturadoEm: Date },
+  fonte: LinhaEscopoAuditoria,
+) {
+  const origem = ORIGEM_CADASTROS_WIDESYS;
+  if (fonte.quarentena > 0 || fonte.somaFonte !== fonte.somaAceita) return null;
+  const ate = diaLocal.format(lote.capturadoEm);
+  const [catalogo, anterior] = await Promise.all([
+    prisma.catalogoLegadoCaptura.findFirst({
+      where: { origem, status: "CONCLUIDO", itens: { some: { modulo: "contas" } } },
+      orderBy: { capturadoEm: "desc" },
+      select: { id: true, capturadoEm: true, _count: { select: { itens: { where: { modulo: "contas" } } } } },
+    }),
+    prisma.importacaoLegadoLote.findFirst({
+      where: { origem, status: { in: ["CONCLUIDO", "QUARENTENA"] }, capturadoEm: { lt: lote.capturadoEm },
+        itens: { some: { escopo: "MOVIMENTO" } } },
+      orderBy: { capturadoEm: "desc" }, select: { capturadoEm: true },
+    }),
+  ]);
+  if (!catalogo || diaLocal.format(catalogo.capturadoEm) !== ate) return null;
+  const [contas, movimentos] = await Promise.all([
+    prisma.catalogoLegadoRegistro.findMany({
+      where: { origem, modulo: "contas", ultimoItem: { capturaId: catalogo.id } },
+      select: { legadoId: true, label: true, snapshot: true, status: true },
+    }),
+    prisma.movimentoFinanceiroLegado.findMany({
+      where: { origem, ultimoItem: { loteId: lote.id }, statusImportacao: { not: "AUSENTE_NA_FONTE" } },
+      select: { contaBancariaLegadoId: true, valor: true, dataMovimento: true, statusImportacao: true },
+    }),
+  ]);
+  if (contas.length !== catalogo._count.itens) return null;
+  return calcularSaldosWidesys(contas, movimentos, fonte, anterior ? diaLocal.format(anterior.capturadoEm) : null, ate);
+}
 
 function linhaVazia(escopo: EscopoOperacaoWidesys): LinhaMutavel {
   return {
@@ -321,6 +358,7 @@ export async function dadosAuditoriaOperacaoWidesys(entrada: {
         concluidoEm: loteBruto.concluidoEm,
         atualizadoEm: loteBruto.atualizadoEm,
         escoposCobertos: resumoLote.escoposCobertos,
+        divergenciasCaixa: resumoLote.reconciliacao.MOVIMENTO?.divergenciasCaixa,
       }
     : null;
 

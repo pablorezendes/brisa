@@ -3,7 +3,6 @@ import { pode } from "@/lib/acesso/politica";
 import { filtroGovernanca } from "@/lib/governanca/filtros";
 import Link from "next/link";
 import { ExcluirRegistroLink } from "@/components/excluir-registro-link";
-import { LinkGovernanca } from "@/components/link-governanca";
 import type { Prisma } from "@prisma/client";
 import { Badge, Card, PageHeader, Sigilo, btnPrimario, btnSecundario, inputBase } from "@/components/ui";
 import { prisma } from "@/lib/db";
@@ -358,7 +357,6 @@ export default async function PaginaLocatarios({ searchParams }: { searchParams:
                         </td>
                         <td className="text-right font-mono tabular-nums">{locatario._count.contratos}</td>
                         <td className="text-right">
-                          <LinkGovernanca tipo="LOCATARIO" id={locatario.id} />
                           <ExcluirRegistroLink tipo="LOCATARIO" origemId={locatario.id} />
                           {podeEditar ? <Link
                             href={urlLista({

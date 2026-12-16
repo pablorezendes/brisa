@@ -121,6 +121,8 @@ export type TituloLegadoPlanejado = BaseRegistro & {
 
 export type MovimentoLegadoPlanejado = BaseRegistro & {
   escopo: "MOVIMENTO";
+  /** Diferença documentada entre duas medições independentes na origem. */
+  diferencaSobreBaixa?: number;
   natureza: "ENTRADA" | "SAIDA" | "TRANSFERENCIA" | "DESCONHECIDA";
   tituloEscopo: string | null;
   tituloLegadoId: string | null;
@@ -177,6 +179,7 @@ export type ReconciliacaoEscopo = {
   somaValorPago: number;
   somaMovimentos: number;
   somaBaixas: number;
+  divergenciasCaixa?: { quantidade: number; diferencaAbsoluta: number };
 };
 
 export type PlanoOperacaoWidesys = {
@@ -1550,7 +1553,7 @@ function planejarRegistro(
     tituloEscopo: tituloEscopoNormalizado,
     tituloLegadoId,
     contaBancariaLegadoId: buscar(campos, ["conta_id", "conta_bancaria_id"]),
-    contaBancariaRotulo: buscar(campos, ["conta_rotulo", "conta_pix_rotulo", "conta_pix"]),
+    contaBancariaRotulo: buscar(campos, ["conta_rotulo", "conta_id_rotulo", "conta_pix_rotulo", "conta_pix"]),
     planoContaLegadoId: buscar(campos, [
       "plano_conta_id",
       "plano_conta_catid",
@@ -1614,9 +1617,54 @@ function adicionarMotivo(registro: RegistroOperacaoPlanejado, codigo: string): v
   registro.statusImportacao = "QUARENTENA";
 }
 
+function rotuloCompletoConta(rotulo: string | null): string | null {
+  // A baixa usa "Conta [empresa]" e a tela de caixa usa "Conta (empresa)".
+  // A grade pode exibir apenas um prefixo e não identifica a conta.
+  if (!rotulo || /\.\.\.|…/.test(rotulo)) return null;
+  return rotulo.replace(/\[([^\[\]]+)\]$/, "($1)").trim();
+}
+
+function pagamentoComValoresIndependentes(
+  baixa: BaixaLegadoPlanejada,
+  movimento: MovimentoLegadoPlanejado,
+  titulo: TituloLegadoPlanejado,
+  contasPorRotulo: Map<string, Set<string>>,
+): boolean {
+  if (
+    titulo.escopo !== "TITULO_PAGAR" || titulo.statusImportacao !== "STAGING" ||
+    titulo.capturaBaixasProva !== "TRANSPORTE_DETALHES" || !titulo.capturaBaixasCompleta ||
+    titulo.situacaoNormalizada !== "PAGO" || titulo.valorAberto !== 0 ||
+    titulo.valorPago !== baixa.valor || titulo.valorDevido !== baixa.valor ||
+    !baixa.valor || baixa.valor <= 0 || baixa.estornada || baixa.statusImportacao !== "STAGING" ||
+    !baixa.dataPagamento || baixa.dataPagamento !== movimento.dataMovimento ||
+    (titulo.pagamento && titulo.pagamento !== baixa.dataPagamento) ||
+    movimento.statusImportacao !== "STAGING" || movimento.natureza !== "SAIDA" ||
+    !movimento.valor || movimento.valor >= 0 || !movimento.contaBancariaLegadoId ||
+    (titulo.contaBancariaLegadoId && titulo.contaBancariaLegadoId !== movimento.contaBancariaLegadoId)
+  ) return false;
+
+  // Exigir a confirmação independente das duas grades e dos detalhes. A
+  // diferença nunca é inferida como juros, taxa ou novo pagamento.
+  const camposMovimento = JSON.parse(movimento.snapshot).campos as Campos;
+  const camposTitulo = JSON.parse(titulo.snapshot).campos as Campos;
+  if (
+    centavos(buscarExato(camposMovimento, ["valor_movimento", "valor_lancamento", "valor"])) !== movimento.valor ||
+    centavos(buscarExato(camposMovimento, ["valor_ordenar_tabela_por_valor"])) !== movimento.valor ||
+    centavos(buscarExato(camposTitulo, ["valor_pago_ordenar_tabela_por_valor_pago"])) !== baixa.valor ||
+    centavos(buscarExato(camposTitulo, ["valor_devido_ordenar_tabela_por_valor_devido"])) !== baixa.valor
+  ) return false;
+
+  if (baixa.contaBancariaLegadoId) return baixa.contaBancariaLegadoId === movimento.contaBancariaLegadoId;
+  const rotulo = rotuloCompletoConta(baixa.contaBancariaRotulo);
+  return Boolean(rotulo && rotulo === rotuloCompletoConta(movimento.contaBancariaRotulo)
+    && contasPorRotulo.get(rotulo)?.size === 1);
+}
+
 function reconciliarBaixasComMovimento(
   baixas: BaixaLegadoPlanejada[],
   movimento: MovimentoLegadoPlanejado,
+  tituloUnico: TituloLegadoPlanejado | undefined,
+  contasPorRotulo: Map<string, Set<string>>,
 ): void {
   const divergencias: Array<[string, string]> = [];
   const jaQuarentenadas = baixas.filter(
@@ -1692,6 +1740,22 @@ function reconciliarBaixasComMovimento(
       "BAIXA_MOVIMENTO_TITULO_CONFLITANTE",
       "MOVIMENTO_BAIXA_TITULO_CONFLITANTE",
     ]);
+  }
+  if (
+    divergencias.length === 1 && divergencias[0][0] === "BAIXA_MOVIMENTO_VALOR_DIVERGENTE" &&
+    tituloUnico && movimento.valor !== null &&
+    pagamentoComValoresIndependentes(baixas[0], movimento, tituloUnico, contasPorRotulo)
+  ) {
+    movimento.diferencaSobreBaixa = Math.abs(movimento.valor) - somaBaixas;
+    const alerta = {
+      codigo: "VALOR_CAIXA_DIFERE_DA_BAIXA_NA_ORIGEM",
+      valorBaixa: somaBaixas, valorMovimento: movimento.valor,
+      diferencaCentavos: movimento.diferencaSobreBaixa,
+    };
+    for (const registro of [tituloUnico, baixas[0], movimento]) {
+      enriquecerSnapshot(registro, { alertaConciliacao: alerta });
+    }
+    divergencias.pop();
   }
   for (const [motivoBaixa, motivoMovimento] of divergencias) {
     for (const baixa of validas) adicionarMotivo(baixa, motivoBaixa);
@@ -2178,10 +2242,21 @@ function reconciliarRelacionados(
       }
     }
   }
+  const contasPorRotulo = new Map<string, Set<string>>();
+  for (const movimento of movimentos.values()) {
+    const rotulo = rotuloCompletoConta(movimento.contaBancariaRotulo);
+    if (!rotulo || !movimento.contaBancariaLegadoId) continue;
+    const ids = contasPorRotulo.get(rotulo) ?? new Set<string>();
+    ids.add(movimento.contaBancariaLegadoId);
+    contasPorRotulo.set(rotulo, ids);
+  }
   for (const [movimentoLegadoId, baixas] of baixasPorMovimento) {
     const movimento = movimentos.get(movimentoLegadoId);
     if (!movimento) continue;
-    reconciliarBaixasComMovimento(baixas, movimento);
+    const chave = `${baixas[0].tituloEscopo}\u0000${baixas[0].tituloLegadoId}`;
+    const tituloUnico = baixas.length === 1 && baixasPorTitulo.get(chave)?.length === 1
+      ? titulos.get(chave) : undefined;
+    reconciliarBaixasComMovimento(baixas, movimento, tituloUnico, contasPorRotulo);
     if (movimento.statusImportacao === "QUARENTENA") {
       for (const baixa of baixas) adicionarMotivo(baixa, "BAIXA_MOVIMENTO_QUARENTENA");
     }
@@ -2346,7 +2421,7 @@ function reconciliacaoVazia(): Record<EscopoOperacaoWidesys, ReconciliacaoEscopo
     TITULO_PAGAR: vazio(),
     BAIXA_RECEBER: vazio(),
     BAIXA_PAGAR: vazio(),
-    MOVIMENTO: vazio(),
+    MOVIMENTO: { ...vazio(), divergenciasCaixa: { quantidade: 0, diferencaAbsoluta: 0 } },
   };
 }
 
@@ -2380,8 +2455,13 @@ function reconciliar(registros: RegistroOperacaoPlanejado[]) {
       linha.somaValorDevido += registro.valorDevido ?? 0;
       linha.somaValorAberto += registro.valorAberto ?? 0;
       linha.somaValorPago += registro.valorPago ?? 0;
-    } else if (registro.escopo === "MOVIMENTO") linha.somaMovimentos += registro.valor ?? 0;
-    else if (registro.escopo === "BAIXA_RECEBER" || registro.escopo === "BAIXA_PAGAR") {
+    } else if (registro.escopo === "MOVIMENTO") {
+      linha.somaMovimentos += registro.valor ?? 0;
+      if (registro.diferencaSobreBaixa !== undefined && linha.divergenciasCaixa) {
+        linha.divergenciasCaixa.quantidade++;
+        linha.divergenciasCaixa.diferencaAbsoluta += Math.abs(registro.diferencaSobreBaixa);
+      }
+    } else if (registro.escopo === "BAIXA_RECEBER" || registro.escopo === "BAIXA_PAGAR") {
       if (!registro.estornada) linha.somaBaixas += registro.valor ?? 0;
     }
   }
@@ -3191,11 +3271,15 @@ async function marcarAusentesDaFonte(
   ) as Record<EscopoOperacaoWidesys, number>;
   const presentes = new Map<EscopoOperacaoWidesys, Set<string>>();
   const cobertos = new Set(plano.escoposCobertos);
-  const vencimentoPorTitulo = new Map<string, string | null>();
+  const titulosCapturados = new Map<string, TituloLegadoPlanejado>();
+  const titulosComAusenciaComprovavel = new Map<EscopoOperacaoWidesys, Set<string>>();
   for (const registro of plano.registros) {
     const ids = presentes.get(registro.escopo) ?? new Set<string>();
     ids.add(registro.legadoId);
     presentes.set(registro.escopo, ids);
+    if (registro.escopo === "TITULO_PAGAR" || registro.escopo === "TITULO_RECEBER") {
+      titulosCapturados.set(`${registro.escopo}\u0000${registro.legadoId}`, registro);
+    }
   }
   const ausente = (escopo: EscopoOperacaoWidesys, legadoId: string) =>
     !(presentes.get(escopo)?.has(legadoId) ?? false);
@@ -3247,8 +3331,19 @@ async function marcarAusentesDaFonte(
       select: { ...selecionar, vencimento: true },
     });
     const cobertura = plano.coberturaTemporal[escopo];
+    const elegiveis = new Set<string>();
+    titulosComAusenciaComprovavel.set(escopo, elegiveis);
     for (const registro of registros) {
-      vencimentoPorTitulo.set(`${escopo}\u0000${registro.legadoId}`, registro.vencimento);
+      // Cada título prova apenas a ausência de suas próprias baixas. Uma
+      // inconsistência de outro título não perpetua liquidações já retiradas.
+      // Pai ausente (inclusive em lote anterior) exige a mesma janela assinada.
+      if (decisaoCanonicaEm(registro) > plano.capturadoEm) continue;
+      const chave = `${escopo}\u0000${registro.legadoId}`;
+      const atual = titulosCapturados.get(chave);
+      if (atual && (!atual.capturaBaixasCompleta || atual.statusImportacao !== "STAGING")) continue;
+      if (dentroDaCobertura(atual ? atual.vencimento : registro.vencimento, cobertura)) {
+        elegiveis.add(registro.legadoId);
+      }
     }
     candidatos.push(
       ...registros
@@ -3261,9 +3356,9 @@ async function marcarAusentesDaFonte(
     );
   }
   for (const escopo of ["BAIXA_RECEBER", "BAIXA_PAGAR"] as const) {
-    if (!cobertos.has(escopo) || !plano.escoposBaixasCompletos.includes(escopo)) {
-      continue;
-    }
+    const escopoTitulo = escopo === "BAIXA_RECEBER" ? "TITULO_RECEBER" : "TITULO_PAGAR";
+    const elegiveis = titulosComAusenciaComprovavel.get(escopoTitulo);
+    if (!cobertos.has(escopo) || !elegiveis?.size) continue;
     const registros = await tx.baixaFinanceiraLegado.findMany({
       where: {
         origem: ORIGEM_OPERACAO_WIDESYS,
@@ -3272,18 +3367,13 @@ async function marcarAusentesDaFonte(
       },
       select: { ...selecionar, tituloEscopo: true, tituloLegadoId: true },
     });
-    const escopoTitulo = escopo === "BAIXA_RECEBER" ? "TITULO_RECEBER" : "TITULO_PAGAR";
-    const cobertura = plano.coberturaTemporal[escopoTitulo];
     candidatos.push(
       ...registros
         .filter((registro) => {
           if (registro.tituloEscopo !== escopoTitulo) return false;
-          const vencimento = vencimentoPorTitulo.get(
-            `${registro.tituloEscopo}\u0000${registro.tituloLegadoId}`,
-          );
           return (
             ausente(escopo, registro.legadoId) &&
-            dentroDaCobertura(vencimento ?? null, cobertura)
+            elegiveis.has(registro.tituloLegadoId)
           );
         })
         .map((registro) => ({ escopo, registro })),
