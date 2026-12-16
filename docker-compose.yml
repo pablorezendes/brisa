@@ -54,14 +54,25 @@ services:
       - ./auth/sicoob:/run/secrets/sicoob:ro # certificado A1, nunca entra na imagem/git
     networks:
       - proxy
+    # Somente o processo web fica saudável. Capturas e CLI não escutam HTTP.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login',{redirect:'manual',signal:AbortSignal.timeout(3500)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      start_period: 45s
+      start_interval: 3s
+      timeout: 5s
+      retries: 3
     labels:
       - traefik.enable=true
-      - traefik.http.routers.brisa.rule=Host(`brisa.tescod.com`)
-      - traefik.http.routers.brisa.entrypoints=websecure
-      - traefik.http.routers.brisa.tls=true
+      - traefik.http.routers.brisa-web.rule=Host(`brisa.tescod.com`)
+      - traefik.http.routers.brisa-web.entrypoints=websecure
+      # Prefere o site à regra antiga que capturas ainda em andamento herdaram.
+      - traefik.http.routers.brisa-web.priority=100
+      - traefik.http.routers.brisa-web.service=brisa-web
+      - traefik.http.routers.brisa-web.tls=true
       # certresolver do Traefik deste servidor (confirmado nos outros stacks)
-      - traefik.http.routers.brisa.tls.certresolver=le
-      - traefik.http.services.brisa.loadbalancer.server.port=3000
+      - traefik.http.routers.brisa-web.tls.certresolver=le
+      - traefik.http.services.brisa-web.loadbalancer.server.port=3000
       # a proteção de acesso agora é o login do próprio app (/login);
       # o basic auth do Traefik foi aposentado
 

@@ -5,6 +5,14 @@ App: Next.js 16 + Prisma + SQLite num único container; banco no volume
 `./dados`; Traefik faz o TLS. O controle de acesso é o **login do próprio
 app** (`/login`) — sessão assinada em cookie httpOnly.
 
+### Disponibilidade durante capturas e importações
+
+Para uma tarefa isolada, use `docker compose run --label traefik.enable=false --rm --no-deps brisa …`.
+A etiqueta impede o Traefik de enviar visitantes ao processo da tarefa.
+O serviço web tem verificação de saúde em `/login`. Aguarde a confirmação com
+`docker compose up -d --wait --wait-timeout 120 brisa` e verifique a página pública
+várias vezes, inclusive durante a captura.
+
 ## 0) Pré-requisitos (uma vez)
 
 1. **DNS**: registro `A` `brisa.tescod.com → 76.13.161.105`
@@ -497,7 +505,7 @@ set -e
 git pull --ff-only origin main
 docker compose build brisa
 docker compose stop brisa
-docker compose run --rm --no-deps brisa npm run db:migrar-rbac -- --aplicar
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run db:migrar-rbac -- --aplicar
 # Só prossiga se a migração terminar sem erro.
 docker compose up -d brisa
 docker compose logs --tail 80 brisa
@@ -920,11 +928,11 @@ mkdir -p /root/backups
 docker compose stop brisa
 # Copia também WAL/SHM, caso existam, com a aplicação parada.
 cp -a dados "/root/backups/brisa-pre-unificacao-$(date +%F-%H%M%S)"
-docker compose run --rm --no-deps brisa npx prisma db push --skip-generate
-docker compose run --rm --no-deps brisa npm run unificar:operacao:dry-run
-docker compose run --rm --no-deps brisa npm run unificar:operacao
+docker compose run --label traefik.enable=false --rm --no-deps brisa npx prisma db push --skip-generate
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run unificar:operacao:dry-run
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run unificar:operacao
 # Deve informar criados: 0 e atualizados: 0 se nada mudou desde a execução.
-docker compose run --rm --no-deps brisa npm run unificar:operacao:dry-run
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run unificar:operacao:dry-run
 docker compose up -d brisa
 docker compose ps
 curl --retry 12 --retry-delay 5 --retry-all-errors -fsSI https://brisa.tescod.com/login | head -n 1
@@ -1066,9 +1074,9 @@ e construir a imagem, execute com o serviço parado:
 ```bash
 docker compose stop brisa
 # Prévia opcional, somente leitura:
-docker compose run --rm --no-deps brisa npm run unificar:valores-diferentes
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run unificar:valores-diferentes
 # Aplicação idempotente, com backup SQLite consistente antes da escrita:
-docker compose run --rm --no-deps brisa npm run unificar:valores-diferentes -- --aplicar
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run unificar:valores-diferentes -- --aplicar
 docker compose up -d --no-deps brisa
 ```
 
@@ -1119,8 +1127,8 @@ cd /srv/stack/acamargo
 git pull --ff-only origin main
 docker compose build brisa
 docker compose stop brisa
-docker compose run --rm --no-deps brisa npm run revalidar:pagamento-widesys -- --dry-run
-docker compose run --rm --no-deps brisa npm run revalidar:pagamento-widesys -- --aplicar
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run revalidar:pagamento-widesys -- --dry-run
+docker compose run --label traefik.enable=false --rm --no-deps brisa npm run revalidar:pagamento-widesys -- --aplicar
 docker compose up -d --no-deps brisa
 ```
 
@@ -1252,7 +1260,7 @@ pausa o serviço, salva um backup consistente do SQLite e aplica a captura.
 
   docker compose stop brisa
   trap 'docker compose start brisa' EXIT
-  docker compose run --rm --no-deps brisa node -e '
+  docker compose run --label traefik.enable=false --rm --no-deps brisa node -e '
     const { mkdirSync } = require("node:fs");
     const { DatabaseSync } = require("node:sqlite");
     const { randomUUID } = require("node:crypto");
@@ -1270,7 +1278,7 @@ pausa o serviço, salva um backup consistente do SQLite e aplica a captura.
     console.log("Backup: " + destino);
   '
   trap - EXIT
-  docker compose run --rm --no-deps brisa npm run importar:operacao-widesys
+  docker compose run --label traefik.enable=false --rm --no-deps brisa npm run importar:operacao-widesys
   docker compose start brisa
   curl --retry 12 --retry-delay 5 --retry-all-errors -fsS -o /dev/null -w 'Login HTTP %{http_code}\n' https://brisa.tescod.com/login
 )
@@ -1288,5 +1296,5 @@ docker compose exec -T brisa node scripts/verificar-captura-widesys.mjs
 ```
 
 Se a aplicação do lote for interrompida, corrija a causa e repita
-`docker compose run --rm --no-deps brisa npm run importar:operacao-widesys`
+`docker compose run --label traefik.enable=false --rm --no-deps brisa npm run importar:operacao-widesys`
 usando a mesma captura. Inicie o serviço depois da aplicação bem-sucedida.
