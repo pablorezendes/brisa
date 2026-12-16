@@ -32,6 +32,22 @@ it("mantém cadastros e contratos sem o atalho para revisar e corrigir cadastros
 });
 
 describe("menu financeiro por tarefa", () => {
+  it.each(["ADMINISTRADOR", "FINANCEIRO", "OPERADOR"])("abre Financeiro antes de Cadastros para %s", perfil => {
+    const html = renderizar({ perfil });
+    const nav = html.slice(html.indexOf('<nav '), html.indexOf('</nav>'));
+    expect(nav).toContain('aria-expanded="true" aria-controls="submenu-financeiro"');
+    expect(nav).toContain('aria-expanded="false" aria-controls="submenu-cadastros"');
+    expect(nav.indexOf('id="submenu-financeiro"')).toBeLessThan(nav.indexOf('id="submenu-cadastros"'));
+    expect(grupo(nav, "banco")).toMatch(/^<details[^>]*\bopen=""/);
+  });
+
+  it("ao mudar para Cadastros dá prioridade ao módulo escolhido", () => {
+    mocks.pathname.mockReturnValue("/cadastros/unidades");
+    const html = renderizar();
+    expect(html).toContain('aria-expanded="false" aria-controls="submenu-financeiro"');
+    expect(html).toContain('aria-expanded="true" aria-controls="submenu-cadastros"');
+  });
+
   it("destaca cinco caminhos do dia a dia e mantém comissões próprias para o administrador", () => {
     const html = renderizar();
     const financeiro = html.slice(html.indexOf('id="submenu-financeiro"'));
@@ -46,7 +62,7 @@ describe("menu financeiro por tarefa", () => {
     expect(html).toContain("Conta a receber");
     expect(html).toContain("/cadastros/fornecedores?novo=1");
     expect(grupo(html, "banco")).toContain("Banco e serviços");
-    expect(grupo(html, "banco")).not.toMatch(/^<details[^>]*\bopen=/);
+    expect(grupo(html, "banco")).toMatch(/^<details[^>]*\bopen=/);
     expect(grupo(html, "importacoes")).toBeUndefined();
   });
 

@@ -44,23 +44,6 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
     itens: [
       {
         tipo: "modulo",
-        id: "cadastros",
-        rotulo: "Cadastros",
-        icone: "cadastros",
-        itens: [
-          { tipo: "link", href: "/cadastros", rotulo: "Cadastrar e consultar", correspondencia: "exata" },
-          { tipo: "link", href: "/cadastros/base-unificada", rotulo: "Consulta geral", grupo: "consulta", icone: "integracao", perfis: ["ADMINISTRADOR", "FINANCEIRO"] },
-          { tipo: "link", href: "/cadastros/pessoas", rotulo: "Pessoas e empresas", icone: "pessoas" },
-          { tipo: "link", href: "/cadastros/fornecedores", rotulo: "Fornecedores", icone: "pessoas" },
-          { tipo: "link", href: "/cadastros/imoveis-legado", rotulo: "Imóveis do Widesys", grupo: "consulta", icone: "imoveis-legado" },
-          { tipo: "link", href: "/cadastros/empreendimentos", rotulo: "Empreendimentos", icone: "empreendimentos" },
-          { tipo: "link", href: "/cadastros/unidades", rotulo: "Imóveis e unidades", icone: "unidades" },
-          { tipo: "link", href: "/cadastros/locatarios", rotulo: "Inquilinos", icone: "locatarios" },
-          { tipo: "link", href: "/contratos", rotulo: "Contratos", icone: "contratos" },
-        ],
-      },
-      {
-        tipo: "modulo",
         id: "financeiro",
         rotulo: "Financeiro",
         icone: "financeiro",
@@ -74,6 +57,23 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
           { tipo: "link", href: "/financeiro/conciliacao", rotulo: "Conferir pagamentos", icone: "conciliacao", grupo: "banco" },
           { tipo: "link", href: "/financeiro/contas-bancarias", rotulo: "Contas bancárias", icone: "contas-bancarias", grupo: "banco" },
           { tipo: "link", href: "/financeiro/notas-fiscais", rotulo: "Notas de serviço", icone: "notas-fiscais", perfis: ["ADMINISTRADOR"], grupo: "banco", exceto: ["/financeiro/notas-fiscais/configuracao"] },
+        ],
+      },
+      {
+        tipo: "modulo",
+        id: "cadastros",
+        rotulo: "Cadastros",
+        icone: "cadastros",
+        itens: [
+          { tipo: "link", href: "/cadastros", rotulo: "Cadastrar e consultar", correspondencia: "exata" },
+          { tipo: "link", href: "/cadastros/base-unificada", rotulo: "Consulta geral", grupo: "consulta", icone: "integracao", perfis: ["ADMINISTRADOR", "FINANCEIRO"] },
+          { tipo: "link", href: "/cadastros/pessoas", rotulo: "Pessoas e empresas", icone: "pessoas" },
+          { tipo: "link", href: "/cadastros/fornecedores", rotulo: "Fornecedores", icone: "pessoas" },
+          { tipo: "link", href: "/cadastros/imoveis-legado", rotulo: "Imóveis do Widesys", grupo: "consulta", icone: "imoveis-legado" },
+          { tipo: "link", href: "/cadastros/empreendimentos", rotulo: "Empreendimentos", icone: "empreendimentos" },
+          { tipo: "link", href: "/cadastros/unidades", rotulo: "Imóveis e unidades", icone: "unidades" },
+          { tipo: "link", href: "/cadastros/locatarios", rotulo: "Inquilinos", icone: "locatarios" },
+          { tipo: "link", href: "/contratos", rotulo: "Contratos", icone: "contratos" },
         ],
       },
       {
@@ -271,7 +271,7 @@ function ModuloNav({
               <details
                 key={`${grupo.id}-${pathname}`}
                 id={`${idConteudo}-${grupo.id}`}
-                open={grupo.itens.some((item) => rotaAtiva(pathname, item))}
+                open={grupo.id === "banco" || grupo.itens.some((item) => rotaAtiva(pathname, item))}
                 className="group/submenu border-t border-white/[0.08] pt-1"
               >
                 <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-2.5 py-2 text-[12px] font-semibold text-[#9bafb1] transition-colors hover:bg-white/[0.055] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#72d3b4] [&::-webkit-details-marker]:hidden">

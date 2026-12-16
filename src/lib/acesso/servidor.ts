@@ -23,6 +23,9 @@ export async function exigirPermissaoAcesso(codigo: string, opcoes: { global?: b
 }
 export async function exigirPaginaAcesso(path: string) {
   const acesso = await acessoAtual();
-  if (path === "/" && !podeAbrirRota(acesso, "/")) redirect("/carteira");
+  if (path === "/" && !podeAbrirRota(acesso, "/")) {
+    // Um perfil operacional pode ter acesso ao Financeiro sem acesso ao Executivo.
+    redirect(podeAbrirRota(acesso, "/financeiro") ? "/financeiro" : "/carteira");
+  }
   if (!podeAbrirRota(acesso, path)) notFound();
 }
