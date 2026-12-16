@@ -276,6 +276,43 @@ describe("despesa única com rateio manual", () => {
     expect(editor.permitePagamento).toBe(false);
     await expect(salvarDespesa(db, entrada({ numero: "43", origemChave: r.chave, origemHash: "hash-v1", pagamento: { modo: "REGISTRAR", data: "2026-10-08", centroCusto: "AL", categoria: "Manutenção", via: "PIX" } }), ator)).rejects.toMatchObject({ codigo: "FONTE_PROTEGIDA" });
   });
+  it("não oferece nem aceita uma saída de baixa do Widesys para pagar outra nota", async () => {
+    await legado();
+    await caixa();
+    const [antes] = await buscarPagamentosDisponiveis(db, { total: 256000 }, ator);
+    await db.recebimentoWidesysLocal.create({ data: {
+      id: "baixa", tituloId: "legado", lancamentoCaixaId: antes.id, valor: 256000, dataPagamento: "2026-10-08", via: "PIX",
+      usuarioId: ator.id, valorPagoOrigemNaBaixa: 0, valorAbertoOrigemNaBaixa: 256000, valorDevidoOrigemNaBaixa: 256000,
+    } });
+    expect(await buscarPagamentosDisponiveis(db, { total: 256000 }, ator)).toEqual([]);
+    await expect(salvarDespesa(db, entrada({ numero: "43", pagamento: { modo: "VINCULAR", lancamentoCaixaId: antes.id, assinatura: antes.assinatura } }), ator)).rejects.toMatchObject({ codigo: "PAGAMENTO_ALTERADO" });
+    expect(await db.despesaDocumento.count()).toBe(0);
+    expect(await db.lancamentoCaixa.count()).toBe(1);
+  });
+  it("mostra a posição efetiva no rateio sem somar novamente a baixa espelhada e estende o sigilo à saída", async () => {
+    await legado();
+    await db.tituloFinanceiroLegado.update({ where: { id: "legado" }, data: { valorPago: 0, valorAberto: 256000, situacaoNormalizada: "PENDENTE", pagamento: null } });
+    const origemChave = "WIDESYS:PAGAR:legado";
+    await caixa({ id: "pagamento", tipo: "SAIDA", valor: 43000, mesReferencia: "2026-10", centroCusto: "BRISA", criadoManualBrisa: true });
+    await db.recebimentoWidesysLocal.create({ data: {
+      id: "baixa", tituloId: "legado", lancamentoCaixaId: "pagamento", valor: 43000, dataPagamento: "2026-10-08", via: "PIX",
+      usuarioId: ator.id, valorPagoOrigemNaBaixa: 0, valorAbertoOrigemNaBaixa: 256000, valorDevidoOrigemNaBaixa: 256000,
+    } });
+    const editor = await obterEditorDespesa(db, { origemChave }, ator);
+    expect(editor).toMatchObject({ permitePagamento: false, pagamento: { situacao: "PARCIAL", valor: 43000, data: "2026-10-08" } });
+    await db.tituloFinanceiroLegado.update({ where: { id: "legado" }, data: { valorPago: 43000, valorAberto: 213000, situacaoNormalizada: "PARCIAL", snapshotHash: "hash-v2" } });
+    expect((await obterEditorDespesa(db, { origemChave }, ator)).pagamento).toEqual(editor.pagamento);
+    const rateio = await salvarDespesa(db, entrada({ origemChave, origemHash: "hash-v2", categoriaCodigo: "ADMINISTRACAO_COMISSAO", descricao: "Serviço de administração" }), ator);
+    expect(rateio.lancamentoCaixaId).toBeNull();
+    expect(await db.lancamentoCaixa.count()).toBe(1);
+    expect(await db.lancamentoCaixa.count({ where: filtroCaixaDespesasRestritas("FINANCEIRO") })).toBe(0);
+    expect(await db.recebimentoWidesysLocal.count({ where: { restrito: true } })).toBe(1);
+    await db.despesaDocumento.update({ where: { id: rateio.id }, data: { restrita: false, categoriaCodigo: "OUTRAS" } });
+    await expect(obterEditorDespesa(db, { origemChave }, { id: "fin" })).rejects.toMatchObject({ codigo: "COMISSAO_RESTRITA" });
+    await expect(salvarDespesa(db, entrada({ id: rateio.id, versao: 1, origemChave, origemHash: "hash-v2" }), { id: "fin" })).rejects.toMatchObject({ codigo: "COMISSAO_RESTRITA" });
+    await db.tituloFinanceiroLegado.update({ where: { id: "legado" }, data: { valorDevido: 300000, snapshotHash: "hash-v3" } });
+    await expect(salvarDespesa(db, entrada({ id: rateio.id, versao: 1, origemChave, origemHash: "hash-v3", confirmarFonteAlterada: true }), ator)).rejects.toMatchObject({ codigo: "FONTE_ALTERADA" });
+  });
   it("Widesys atualizado exige leitura nova e confirmação explícita do rateio", async () => {
     await legado();
     const r = await salvarDespesa(db, entrada({ origemChave: "WIDESYS:PAGAR:legado", origemHash: "hash-v1" }), ator);

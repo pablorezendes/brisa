@@ -144,6 +144,17 @@ describe("arquivos privados de despesas", () => {
     await expect(lerAnexoDespesa(db, anexo.id, "admin")).resolves.toMatchObject({ id: anexo.id });
   });
 
+  it("não revela anexos de um título com pagamento local restrito pelo ID", async () => {
+    const anexo = await salvarAnexoDespesa(db, "nota", "admin", pdf());
+    await db.lancamentoCaixa.create({ data: { id: "saida", tipo: "SAIDA", valor: 256000, mesReferencia: "2026-10", centroCusto: "BRISA", criadoManualBrisa: true } });
+    await db.recebimentoWidesysLocal.create({ data: {
+      id: "baixa", tituloId: "legado", lancamentoCaixaId: "saida", valor: 256000, dataPagamento: "2026-10-08", via: "PIX",
+      usuarioId: "admin", restrito: true, valorPagoOrigemNaBaixa: 0, valorAbertoOrigemNaBaixa: 256000, valorDevidoOrigemNaBaixa: 256000,
+    } });
+    await expect(lerAnexoDespesa(db, anexo.id, "financeiro")).rejects.toThrow("restrit");
+    await expect(lerAnexoDespesa(db, anexo.id, "admin")).resolves.toMatchObject({ id: anexo.id });
+  });
+
   it("sigilo comprovado por vínculo antigo continua valendo no acesso direto", async () => {
     const anexo = await salvarAnexoDespesa(db, "nota", "admin", pdf());
     await db.despesaDocumento.create({ data: { id: "historica", fornecedorNome: "Fornecedor sintético", numero: "", emissao: "", competencia: "2026-10", total: 256000, criadoPorId: "admin", atualizadoPorId: "admin", restrita: true } });

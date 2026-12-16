@@ -46,6 +46,7 @@ export type LinhaTabelaOperacao = {
   rateio?: { pagar?: boolean; id?: string; origemChave?: string };
   revisaoRecebimento?: boolean;
   hrefBaixaRecebimento?: string;
+  hrefPagamento?: string;
 };
 
 type PropriedadesTabela = {
@@ -157,6 +158,7 @@ function conteudoTabela({ itens, financeiro, exibirDominio, exibirValor, context
           {!exibirDominio ? <td className="tabela-valores-agrupados"><dl className="tabela-valores-financeiros">{[{ rotulo: "Devido", valor: item.valor }, { rotulo: item.dominio === "RECEBER" ? "Recebido" : "Pago", valor: item.pago }, { rotulo: "Aberto", valor: item.aberto }].map(({ rotulo, valor }) => <div key={rotulo}><dt>{rotulo}</dt><dd><Sigilo><Dinheiro centavos={valor} /></Sigilo></dd></div>)}</dl></td> : null}
         </> : exibirValor ? <td className="text-right!">{(item.dominio !== "MOVIMENTO" || !item.contabiliza) && <span className="block text-[10px] text-tinta-suave">{item.natureza}</span>}<Sigilo><Dinheiro centavos={item.valor} /></Sigilo></td> : null}
         <td className="text-right!"><div className="flex flex-col items-end gap-2">
+          {item.hrefPagamento && <LinkRegistro {...propsLinkRegistro} href={item.hrefPagamento} className={btnPrimario}>Registrar pagamento</LinkRegistro>}
           {item.hrefBaixaRecebimento && <LinkRegistro {...propsLinkRegistro} href={item.hrefBaixaRecebimento} className={btnPrimario}>Dar baixa</LinkRegistro>}
           {item.rateio && item.dominio === "PAGAR" ? <RateioDespesaBotao {...item.rateio} compacto /> : null}
           {item.revisaoRecebimento && item.dominio === "RECEBER" ? <RevisaoRecebimentoBotao chave={item.chave} conferido={registroConferido(item)} /> : null}

@@ -10,7 +10,7 @@ const consultas = [
   { href: "/cadastros", titulo: "Cadastros", descricao: "Escolha o tipo de cadastro e use Ver lista para encontrar um registro existente." },
   { href: "/executivo", titulo: "Executivo", descricao: "Escolha o mês ou período para acompanhar o saldo, as entradas, as saídas e os recebimentos." },
   { href: "/recebimentos", titulo: "Contas a receber", descricao: "Busque pelo nome do cliente e confira o saldo de cada cobrança." },
-  { href: "/financeiro/contas-a-pagar", titulo: "Contas a pagar", descricao: "Busque pelo fornecedor e confira o vencimento, o valor pago e o saldo." },
+  { href: "/financeiro/contas-a-pagar", titulo: "Contas a pagar", descricao: "Nas contas do Widesys, encontre o fornecedor e clique em Registrar pagamento. Para pagar parte, reduza o valor. Se já lançou a saída no caixa, marque essa opção para vinculá-la." },
   { href: "/caixa", titulo: "Entradas e saídas", descricao: "Confira os movimentos do caixa por data." },
   { href: "/financeiro/migracao-widesys", titulo: "Capturas do Widesys", descricao: "Veja quando os dados foram capturados e se há registros com inconsistências." },
   { href: "/carteira", titulo: "Minha carteira", descricao: "Consulte os cadastros e os títulos dos imóveis liberados para você." },

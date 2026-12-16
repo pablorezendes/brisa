@@ -42,11 +42,14 @@ async function exigirDocumento(db: Banco, despesaId: string, politica: PoliticaA
   if (!despesa || !chave || !origemId) throw new Error("Despesa não encontrada.");
   const excluido = await db.recursoGovernado.findFirst({ where: { tipo: "TITULO", origemId: chave, status: { not: "ATIVO" } }, select: { id: true } });
   if (excluido) throw new Error("Restaure a despesa na lixeira antes de acessar seus anexos.");
-  const fonte = await db.tituloFinanceiroLegado.findUnique({ where: { id: origemId, origem: "WIDESYS", natureza: "PAGAR" }, select: { statusImportacao: true, planoContaRotulo: true, tipoCobrancaRotulo: true } });
+  const fonte = await db.tituloFinanceiroLegado.findUnique({ where: { id: origemId, origem: "WIDESYS", natureza: "PAGAR" }, select: {
+    statusImportacao: true, planoContaRotulo: true, tipoCobrancaRotulo: true,
+    _count: { select: { recebimentosLocais: { where: { restrito: true } } } },
+  } });
   if (!fonte || ["QUARENTENA", "AUSENTE_NA_FONTE"].includes(fonte.statusImportacao)) throw new Error("Despesa não encontrada.");
   // Um PDF integral pode revelar todas as parcelas. Não basta esconder a
   // comissão no agregado da carteira e deixar o documento aberto por outro ID.
-  if (!pode(politica, "comissoes.ver") && (despesa.restrita || contemComissaoRestrita([...despesa.rateios.flatMap(r => [r.categoria, r.descricao]), fonte.planoContaRotulo, fonte.tipoCobrancaRotulo])
+  if (!pode(politica, "comissoes.ver") && (despesa.restrita || fonte._count.recebimentosLocais > 0 || contemComissaoRestrita([...despesa.rateios.flatMap(r => [r.categoria, r.descricao]), fonte.planoContaRotulo, fonte.tipoCobrancaRotulo])
     || await despesaRestritaPorVinculo(db, chave))) throw new Error("Este documento contém informação restrita ao administrador.");
 }
 

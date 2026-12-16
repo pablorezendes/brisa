@@ -17,8 +17,12 @@ describe("destino da revisão de exclusão", () => {
     expect(alvoExclusaoUnificado({ dominio, origem: "WIDESYS", origemId: "123", chave: `WIDESYS:${dominio}:123` })).toEqual({ tipo: "TITULO", origemId: `WIDESYS:${dominio}:123` });
   });
 
-  it("oculta exclusão do título com baixa local", () => {
-    expect(alvoExclusaoUnificado({ dominio: "RECEBER", origem: "WIDESYS", origemId: "123", chave: "WIDESYS:RECEBER:123", baixaLocalWidesys: true })).toBeNull();
+  it.each(["RECEBER", "PAGAR"] as const)("oculta exclusão do título a %s, da baixa local e do movimento", dominio => {
+    const tituloChave = `WIDESYS:${dominio}:123`;
+    expect(alvoExclusaoUnificado({ dominio, origem: "WIDESYS", origemId: "123", chave: tituloChave, baixaLocalWidesys: true })).toBeNull();
+    for (const tipo of ["MOVIMENTO", `BAIXA_${dominio}`] as const) {
+      expect(alvoExclusaoUnificado({ dominio: tipo, origem: "BRISA", origemId: "pix", chave: `BRISA:${tipo}:pix`, tituloChave, baixaLocalWidesys: true })).toBeNull();
+    }
   });
 
   it.each(["BAIXA_RECEBER", "BAIXA_PAGAR"] as const)("não transforma exclusão de %s em estorno", dominio => {

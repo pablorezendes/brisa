@@ -7,6 +7,17 @@ const DESTINO = "BRISA:PAGAR:recebimento_1";
 function parametros(href: string) { return new URLSearchParams(href.split("?")[1] ?? ""); }
 
 describe("contexto financeiro da lista", () => {
+  it("aceita pagamento somente na lista de contas a pagar para títulos Widesys", () => {
+    const contexto = contextoFinanceiro(BASE, { situacao: "aberto", pagina: "3" })!;
+    const destino = contexto.hrefPagamento(REGISTRO);
+    expect(validarRetornoFinanceiro(destino)).toBe(destino);
+    expect(parametros(destino).get("pagina")).toBe("3");
+    expect(parametros(destino).get("painel")).toBe("pagamento");
+    expect(contexto.hrefPagamento(DESTINO)).toBe(contexto.retorno);
+    expect(validarRetornoFinanceiro(destino.replace(BASE, "/recebimentos"))).toBeNull();
+    expect(validarRetornoFinanceiro(destino.replace("PAGAR", "RECEBER"))).toBeNull();
+    expect(validarRetornoFinanceiro(destino.replace("WIDESYS", "BRISA"))).toBeNull();
+  });
   it("preserva apenas tamanhos de página limitados na navegação e no retorno", () => {
     for (const porPagina of ["25", "50", "100"]) {
       const contexto = contextoFinanceiro(BASE, { porPagina, pagina: "2" })!;

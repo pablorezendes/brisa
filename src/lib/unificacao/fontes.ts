@@ -7,7 +7,7 @@ import { categoriaDespesa } from "../despesas/categorias";
 import { contemComissaoRestrita } from "../despesas/sigilo";
 import { referenciaDocumentoDespesa, ROTULOS_DOCUMENTO_DESPESA } from "../despesas/apresentacao";
 import type { CampoFonte, DominioUnificacao, FonteUnificacao } from "./tipos";
-import { apurarRecebimentosWidesysLocais, BAIXA_ORIGEM_APOS_BRISA, MOVIMENTO_WIDESYS_BAIXA_BRISA } from "./recebimentos-widesys-locais";
+import { apurarBaixasWidesysLocais, BAIXA_ORIGEM_APOS_BRISA, MOVIMENTO_WIDESYS_BAIXA_BRISA } from "./recebimentos-widesys-locais";
 
 export type BancoUnificacao = PrismaClient | Prisma.TransactionClient;
 export const chaveFonte = (origem: string, dominio: string, id: string) => `${origem}:${dominio}:${id}`;
@@ -158,10 +158,12 @@ export async function carregarDadosFontesUnificacao(db: BancoUnificacao, dominio
       lancamentoCaixa: { select: { id: true, tipo: true, valor: true, data: true, descricao: true, cliente: true,
         categoria: true, centroCusto: true, mesReferencia: true, caixaOrigem: true } },
     } }) : [],
-    completa || dominioFinanceiro === "RECEBER" ? db.recebimentoWidesysLocal.findMany({ select: {
+    // O domínio é identificado pelos títulos já carregados, sem outra leitura
+    // de TituloFinanceiroLegado para cada consulta da lista.
+    db.recebimentoWidesysLocal.findMany({ select: {
       id: true, tituloId: true, lancamentoCaixaId: true, valor: true, dataPagamento: true, via: true,
       criadoEm: true, valorDevidoOrigemNaBaixa: true, valorPagoOrigemNaBaixa: true, valorAbertoOrigemNaBaixa: true, restrito: true,
-    } }) : [],
+    } }),
     completa || dominioFinanceiro === "RECEBER" ? db.contaReceberContratoLegado.findMany({ select: {
       id: true, contratoLegadoId: true, descricao: true, valor: true, recebido: true,
       competencia: true, vencimento: true, dataPagamento: true, via: true, restrito: true,
@@ -169,11 +171,11 @@ export async function carregarDadosFontesUnificacao(db: BancoUnificacao, dominio
     } }) : [],
   ]);
   const idsLocais = new Set(recebimentosWidesysLocais.map(baixa => baixa.tituloId));
-  const idsLegadoLocais = dominioFinanceiro === "RECEBER" && idsLocais.size
+  const idsLegadoLocais = dominioFinanceiro && idsLocais.size
     ? titulos.filter(titulo => idsLocais.has(titulo.id)).map(titulo => titulo.legadoId)
     : [];
   const baixas = idsLegadoLocais.length ? await db.baixaFinanceiraLegado.findMany({ where: {
-    origem: "WIDESYS", escopo: "BAIXA_RECEBER", tituloEscopo: "TITULO_RECEBER", tituloLegadoId: { in: idsLegadoLocais },
+    origem: "WIDESYS", escopo: `BAIXA_${dominioFinanceiro}`, tituloEscopo: `TITULO_${dominioFinanceiro}`, tituloLegadoId: { in: idsLegadoLocais },
   }, select: selecaoBaixaLegada }) : todasBaixas;
   const caixasDespesaIds = despesas.flatMap(d => d.lancamentoCaixaId ? [d.lancamentoCaixaId] : []);
   const caixasDespesasGovernados = caixasDespesaIds.length ? await db.recursoGovernado.findMany({
@@ -205,11 +207,17 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
   const cLegado = new Map(contratosLegados.map(c => [c.legadoId, c]));
   const contratoLegadoPorId = new Map(contratosLegados.map(c => [c.id, c]));
   const tLegado = new Map(titulos.map(t => [`${t.escopo}:${t.legadoId}`, t]));
-  const { porTitulo, baixasOrigemRepetidas, baixasOrigemPosteriores, valorRetidoPorMovimento } = apurarRecebimentosWidesysLocais(titulos, recebimentosWidesysLocais, baixas, movimentos);
+  const { porTitulo, localPorBaixaRepetida, baixasOrigemPosteriores, valorRetidoPorMovimento } = apurarBaixasWidesysLocais(titulos, recebimentosWidesysLocais, baixas, movimentos);
   const overlaysRestritos = new Set(despesas.filter(d => d.restrita && d.origemChave).map(d => d.origemChave!));
   const titulosRestritos = new Set(titulos.filter(t => (t.natureza === "PAGAR" && overlaysRestritos.has(chaveFonte("WIDESYS", "PAGAR", t.id)))
     || contemComissaoRestrita([t.planoContaRotulo, t.tipoCobrancaRotulo])).map(t => t.id));
   for (const baixa of recebimentosWidesysLocais) if (baixa.restrito) titulosRestritos.add(baixa.tituloId);
+  // Movimentos agrupados podem estar vinculados ao título só pela baixa.
+  const movimentosRestritos = new Set<string>();
+  for (const baixa of baixas) {
+    const titulo = tLegado.get(`${baixa.tituloEscopo}:${baixa.tituloLegadoId}`);
+    if (titulo && titulosRestritos.has(titulo.id) && baixa.movimentoLegadoId) movimentosRestritos.add(baixa.movimentoLegadoId);
+  }
   const locPorPessoa = new Map(locatarios.filter(l => l.pessoaId).map(l => [l.pessoaId!, l]));
   const pessoaContrato = (id?: string | null) => {
     const c = id ? cLegado.get(id) : null;
@@ -347,7 +355,7 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
       titulo: p?.nome ?? `${t.natureza === "PAGAR" ? "Pagamento" : "Cobrança"} ${t.legadoId}`, descricao: [i?.nome ?? i?.referencia, t.tipoCobrancaRotulo, t.planoContaRotulo].filter(Boolean).join(" · "), href: null,
       qualidade: local ? "OK" : qualidade(t.statusImportacao), motivos: local ? local.revisarOrigem ? [BAIXA_ORIGEM_APOS_BRISA] : [] : motivos(t.quarentenaMotivo), pessoaChave: p ? chaveFonte("WIDESYS", "PESSOA", p.id) : null, contratoChave: c ? chaveFonte("WIDESYS", "CONTRATO", c.id) : null, imovelChave: i ? chaveFonte("WIDESYS", "IMOVEL", i.id) : null,
       competencia: mes(t.competencia) ?? mes(t.vencimento), data: local?.data ?? t.pagamento, vencimento: t.vencimento, valor: devido, pago, aberto, cancelado: !local && t.situacaoNormalizada === "CANCELADO",
-      campos: { pessoa: campo("Contraparte", p?.nome), imovel: campo("Imóvel", i?.nome ?? i?.referencia), competencia: campo("Competência", t.competencia), vencimento: campo("Vencimento", t.vencimento), valor: dinheiro("Devido", devido), pago: dinheiro("Pago", pago), aberto: dinheiro("Saldo", aberto), documento: campo("Documento", t.numeroDocumento), parcela: campo("Parcela", t.parcela), conta: campo("Conta bancária", t.contaBancariaRotulo), plano: campo("Plano de contas", t.planoContaRotulo), situacao: local ? campo("Situação no Brisa", local.aberto > 0 ? "Parcialmente recebido" : "Quitado") : campo("Situação na captura", t.situacaoNormalizada), composicao: campo("Composição para comissão", "Pendente de discriminar aluguel, IPTU, condomínio e taxa") },
+      campos: { pessoa: campo("Contraparte", p?.nome), imovel: campo("Imóvel", i?.nome ?? i?.referencia), competencia: campo("Competência", t.competencia), vencimento: campo("Vencimento", t.vencimento), valor: dinheiro("Devido", devido), pago: dinheiro("Pago", pago), aberto: dinheiro("Saldo", aberto), documento: campo("Documento", t.numeroDocumento), parcela: campo("Parcela", t.parcela), conta: campo("Conta bancária", t.contaBancariaRotulo), plano: campo("Plano de contas", t.planoContaRotulo), situacao: local ? campo("Situação no Brisa", local.aberto === 0 ? "Quitado" : local.dominio === "PAGAR" ? "Parcialmente pago" : "Parcialmente recebido") : campo("Situação na captura", t.situacaoNormalizada), composicao: campo("Composição para comissão", "Pendente de discriminar aluguel, IPTU, condomínio e taxa") },
     }));
   }
   for (const b of pagamentos) fontes.push(fonte("BAIXA_RECEBER", "BRISA", b.id, {
@@ -355,21 +363,22 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
     campos: { data: campo("Data", b.dataPagamento), valor: dinheiro("Valor", b.valor), forma: campo("Forma", b.forma), situacao: campo("Situação", b.status), identificador: campo("Identificador bancário", b.identificadorBanco) },
   }));
   for (const b of baixas) {
-    if (baixasOrigemRepetidas.has(b.id)) continue;
+    if (localPorBaixaRepetida.has(b.id)) continue;
     const t = tLegado.get(`${b.tituloEscopo}:${b.tituloLegadoId}`); const p = t ? pessoaTitulo(t) : null;
     const dominio = b.escopo === "BAIXA_PAGAR" ? "BAIXA_PAGAR" : "BAIXA_RECEBER";
     fontes.push(fonte(dominio, "WIDESYS", b.id, {
       ...(t && titulosRestritos.has(t.id) ? { restrito: true } : {}),
       titulo: p?.nome ?? `${dominio === "BAIXA_PAGAR" ? "Pagamento" : "Recebimento"} ${b.legadoId}`, descricao: b.forma ?? "Forma não informada", href: null, qualidade: qualidade(b.statusImportacao), motivos: baixasOrigemPosteriores.has(b.id) ? [BAIXA_ORIGEM_APOS_BRISA] : motivos(b.quarentenaMotivo),
       tituloChave: t ? chaveFonte("WIDESYS", t.natureza === "PAGAR" ? "PAGAR" : "RECEBER", t.id) : null, valor: b.valor, data: b.dataPagamento, cancelado: b.estornada, informativo: true,
-      campos: { data: campo("Data", b.dataPagamento), valor: dinheiro("Valor", b.valor), forma: campo("Forma", b.forma), conta: campo("Conta", b.contaBancariaRotulo), movimento: campo("Movimento na origem", b.movimentoLegadoId), situacao: campo("Situação", b.estornada ? "Estornado" : "Confirmado"), tratamento: campo("Tratamento", baixasOrigemPosteriores.has(b.id) ? "Confira o recebimento informado no Widesys após o primeiro lançamento no Brisa." : "Detalhe de liquidação já considerado no valor pago do título; não soma uma segunda vez") },
+      campos: { data: campo("Data", b.dataPagamento), valor: dinheiro("Valor", b.valor), forma: campo("Forma", b.forma), conta: campo("Conta", b.contaBancariaRotulo), movimento: campo("Movimento na origem", b.movimentoLegadoId), situacao: campo("Situação", b.estornada ? "Estornado" : "Confirmado"), tratamento: campo("Tratamento", baixasOrigemPosteriores.has(b.id) ? `Confira o ${dominio === "BAIXA_PAGAR" ? "pagamento" : "recebimento"} informado no Widesys após o primeiro lançamento no Brisa.` : "Detalhe de liquidação já considerado no valor pago do título; não soma uma segunda vez") },
     }));
   }
   for (const baixa of recebimentosWidesysLocais) {
-    if (!porTitulo.has(baixa.tituloId)) continue;
-    fontes.push(fonte("BAIXA_RECEBER", "BRISA", baixa.id, {
-      titulo: "Recebimento registrado no Brisa", descricao: baixa.via, href: null,
-      tituloChave: chaveFonte("WIDESYS", "RECEBER", baixa.tituloId),
+    const local = porTitulo.get(baixa.tituloId);
+    if (!local) continue;
+    fontes.push(fonte(local.dominio === "PAGAR" ? "BAIXA_PAGAR" : "BAIXA_RECEBER", "BRISA", baixa.id, {
+      titulo: local.dominio === "PAGAR" ? "Pagamento registrado no Brisa" : "Recebimento registrado no Brisa", descricao: baixa.via, href: null,
+      tituloChave: chaveFonte("WIDESYS", local.dominio, baixa.tituloId),
       valor: baixa.valor, data: baixa.dataPagamento, informativo: true,
       lancamentoManual: true, baixaLocalWidesys: true, restrito: titulosRestritos.has(baixa.tituloId),
       campos: { data: campo("Data", baixa.dataPagamento), valor: dinheiro("Valor", baixa.valor), forma: campo("Forma", baixa.via) },
@@ -394,13 +403,14 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
         f.contaContratoLegado = true;
         if (contaLegada.restrito || contemComissaoRestrita(contaLegada.descricao)) f.restrito = true;
       }
-      const baixaWidesys = baixaWidesysLocalPorCaixa.get(l.id);
-      if (baixaWidesys) {
-        f.tituloChave = chaveFonte("WIDESYS", "RECEBER", baixaWidesys.tituloId);
-        f.baixaLocalWidesys = true;
-        if (titulosRestritos.has(baixaWidesys.tituloId)) f.restrito = true;
-      }
       if (contemComissaoRestrita([l.categoria, l.descricao]) || (l.recebimentoManualId && recebimentosManuaisRestritos.has(l.recebimentoManualId))) f.restrito = true;
+    }
+    const baixaWidesys = baixaWidesysLocalPorCaixa.get(l.id);
+    const local = baixaWidesys && porTitulo.get(baixaWidesys.tituloId);
+    if (baixaWidesys && local) {
+      f.tituloChave = chaveFonte("WIDESYS", local.dominio, baixaWidesys.tituloId);
+      f.baixaLocalWidesys = true;
+      if (titulosRestritos.has(baixaWidesys.tituloId)) f.restrito = true;
     }
     // A classificação de sigilo não muda o fato financeiro/assinatura do PIX,
     // mas impede que a lista global revele o total da nota por outro módulo.
@@ -410,10 +420,10 @@ export async function derivarFontesUnificacao(dados: DadosFontesUnificacao, incl
   for (const m of movimentos) {
     const t = m.tituloEscopo && m.tituloLegadoId ? tLegado.get(`${m.tituloEscopo}:${m.tituloLegadoId}`) : null;
     const valorOrigem = m.valor === null ? null : Math.abs(m.valor);
-    const retido = m.natureza === "ENTRADA" && qualidade(m.statusImportacao) === "OK" ? valorRetidoPorMovimento.get(m.legadoId) ?? 0 : 0;
+    const retido = qualidade(m.statusImportacao) === "OK" ? valorRetidoPorMovimento.get(m.legadoId) ?? 0 : 0;
     const valor = valorOrigem === null || !retido ? valorOrigem : Math.max(0, valorOrigem - retido);
     fontes.push(fonte("MOVIMENTO", "WIDESYS", m.id, {
-      ...(t && titulosRestritos.has(t.id) ? { restrito: true } : {}),
+      ...((t && titulosRestritos.has(t.id)) || movimentosRestritos.has(m.legadoId) ? { restrito: true } : {}),
       titulo: m.descricao ?? m.planoContaRotulo ?? `Movimento ${m.legadoId}`, descricao: m.contaBancariaRotulo ?? "Conta não informada", href: null, qualidade: qualidade(m.statusImportacao), motivos: retido ? [MOVIMENTO_WIDESYS_BAIXA_BRISA] : motivos(m.quarentenaMotivo),
       data: m.dataMovimento, competencia: mes(m.competencia) ?? mes(m.dataMovimento), natureza: m.natureza, valor, informativo: m.natureza === "TRANSFERENCIA" || (retido > 0 && valor === 0),
       tituloChave: t ? chaveFonte("WIDESYS", t.natureza === "PAGAR" ? "PAGAR" : "RECEBER", t.id) : null,

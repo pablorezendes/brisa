@@ -2,6 +2,7 @@
 //   --diretorio /app/data/legacy-widesys/operacao --de 2026-11-18 --ate 2026-12-16
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 // @ts-expect-error A versão de @types/node do projeto antecede o SQLite do Node 24.
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +12,7 @@ import { saldoInicialWidesys } from "../src/lib/dominio/saldos-widesys";
 import { chaveFonte, derivarFontesUnificacao, type DadosFontesUnificacao } from "../src/lib/unificacao/fontes";
 import { filtrarFontesGovernadas } from "../src/lib/governanca/filtros";
 import { projetarFinanceiroWidesys } from "../src/lib/unificacao/projecao-widesys";
+import { apurarBaixasWidesysLocais } from "../src/lib/unificacao/recebimentos-widesys-locais";
 
 type Financeiro = Exclude<RegistroOperacaoPlanejado, { escopo: "CONTRATO" | "CONTRATO_PARTE" }>;
 type Gravado = Financeiro & { id: string };
@@ -27,7 +29,7 @@ function dataValida(dia?: string): dia is string {
     && new Date(dia).toISOString().slice(0, 10) === dia;
 }
 
-function lerBanco(arquivo: string) {
+export function lerBanco(arquivo: string) {
   const db = new DatabaseSync(arquivo, { readOnly: true });
   try {
     db.exec("BEGIN");
@@ -47,7 +49,18 @@ function lerBanco(arquivo: string) {
     const locais = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='RecebimentoWidesysLocal'").get()
       ? db.prepare(`SELECT id, tituloId, lancamentoCaixaId, valor, dataPagamento, via, criadoEm,
           valorDevidoOrigemNaBaixa, valorPagoOrigemNaBaixa, valorAbertoOrigemNaBaixa, restrito FROM RecebimentoWidesysLocal`).all() : [];
-    for (const l of locais) l.criadoEm = new Date(l.criadoEm);
+    for (const l of locais) {
+      l.criadoEm = new Date(l.criadoEm);
+      l.restrito = !!l.restrito;
+    }
+    // Somente os movimentos vinculados a baixas locais de títulos importados.
+    const caixa = locais.length ? db.prepare(`SELECT c.id, c.mesReferencia, c.centroCusto, c.tipo, c.data, c.valor,
+      c.criadoManualBrisa, c.recebimentoManualId, c.caixaOrigem, c.categoria, c.descricao, c.cliente, c.local
+      FROM LancamentoCaixa c JOIN RecebimentoWidesysLocal b ON b.lancamentoCaixaId = c.id`).all() : [];
+    for (const c of caixa) {
+      c.criadoManualBrisa = !!c.criadoManualBrisa;
+      c.importacoesPlanilha = [];
+    }
     const governados = db.prepare("SELECT tipo, origemId, status FROM RecursoGovernado WHERE status <> 'ATIVO'").all();
     const contas: Conta[] = db.prepare(`SELECT legadoId, status, snapshot FROM CatalogoLegadoRegistro
       WHERE origem='WIDESYS' AND modulo='contas'`).all();
@@ -56,7 +69,7 @@ function lerBanco(arquivo: string) {
     const dados: DadosFontesUnificacao = {
       titulos, baixas, movimentos, recebimentosWidesysLocais: locais,
       locatarios: [], pessoas: [], unidades: [], imoveis: [], contratos: [], contratosLegados: [],
-      recebimentos: [], pagamentos: [], caixa: [], parametros: [], despesas: [], caixasDespesasGovernados: [],
+      recebimentos: [], pagamentos: [], caixa, parametros: [], despesas: [], caixasDespesasGovernados: [],
       caixasDespesasDecisoes: [], contasContratosLegados: [],
     };
     return { lote, dados, governados, contas, gravados: [...titulos, ...baixas, ...movimentos] as Gravado[] };
@@ -134,6 +147,61 @@ function somar(linhas: Financeiro[], contas: Map<string, string>) {
   return totais;
 }
 
+/** Reconstrói a parcela de cada movimento da captura que está no caixa do Brisa.
+ * Um movimento agrupado pode ter uma parte no Brisa e outra no Widesys. */
+export async function apurarOperacao({ dados, governados, gravados }: ReturnType<typeof lerBanco>) {
+  const fontes = await derivarFontesUnificacao(dados, false);
+  const ativas = filtrarFontesGovernadas(fontes, governados);
+  const linhas = projetarFinanceiroWidesys(ativas, []).linhas;
+  const porChave = new Map(linhas.map(l => [l.chave, l]));
+  const removidas = new Set(fontes.map(f => f.chave).filter(chave => !porChave.has(chave)));
+  const locais = dados.recebimentosWidesysLocais;
+  const { localPorBaixaRepetida, porTitulo } = apurarBaixasWidesysLocais(dados.titulos, locais, dados.baixas, dados.movimentos);
+  const porLocal = new Map(locais.map(b => [b.id, b]));
+  const porMovimento = new Map(dados.movimentos.map(m => [m.legadoId, m]));
+  const espelhadas = new Set<string>();
+  const parcelaLocal = new Map<string, number>();
+  for (const b of dados.baixas) {
+    const id = localPorBaixaRepetida.get(b.id);
+    const local = id && porLocal.get(id);
+    const movimento = b.movimentoLegadoId && porMovimento.get(b.movimentoLegadoId);
+    if (!local || !movimento) continue;
+    const caixa = porChave.get(chaveFonte("BRISA", "MOVIMENTO", local.lancamentoCaixaId));
+    const origem = porChave.get(chaveFonte("WIDESYS", "MOVIMENTO", movimento.id));
+    const sentido = b.escopo === "BAIXA_PAGAR" ? "SAIDA" : "ENTRADA";
+    // Não presumir conta, data ou correspondência por mera semelhança.
+    // A parcela só substitui a que foi retida na projeção e com caixa ativo.
+    if (!caixa?.contabiliza || !caixa.baixaLocalWidesys || caixa.natureza !== sentido ||
+        caixa.valor !== local.valor || caixa.data !== local.dataPagamento || origem?.estado !== "ATIVO" ||
+        origem.natureza !== sentido || origem.data !== caixa.data) continue;
+    const parcela = (parcelaLocal.get(movimento.id) ?? 0) + local.valor;
+    if (parcela > Math.abs(movimento.valor ?? 0) - (origem.valor ?? 0)) continue;
+    parcelaLocal.set(movimento.id, parcela);
+    espelhadas.add(b.id);
+  }
+  const excluidos: Financeiro[] = [], operacionais: Financeiro[] = [], informativos: Financeiro[] = [];
+  for (const r of gravados) {
+    const chave = chaveFonte("WIDESYS", r.escopo.replace("TITULO_", ""), r.id);
+    const linha = porChave.get(chave);
+    if (removidas.has(chave)) excluidos.push(r);
+    else if ("dataPagamento" in r && espelhadas.has(r.id)) operacionais.push(r);
+    else if (linha?.estado === "ATIVO" && !linha.cancelado) {
+      const parcela = r.escopo === "MOVIMENTO" ? parcelaLocal.get(r.id) ?? 0 : 0;
+      if ("dataPagamento" in r) operacionais.push(r);
+      else if (!linha.contabiliza && !parcela) informativos.push(r);
+      else if ("vencimento" in r) operacionais.push({ ...r, valorDevido: linha.valor ?? null,
+        valorPago: linha.pago ?? null, valorAberto: linha.aberto ?? null });
+      else operacionais.push({ ...r, valor: (linha.natureza === "SAIDA" ? -1 : 1) * ((linha.valor ?? 0) + parcela) });
+    } else if (linha?.cancelado || !linha) informativos.push(r);
+  }
+  const baixasLocais = {
+    espelhadasNoCaixa: espelhadas.size,
+    semEspelhoConfirmado: locais.length - espelhadas.size,
+    titulosComDivergenciaNaOrigem: [...porTitulo.values()].filter(t => t.revisarOrigem).length,
+  };
+  return { operacionais, informativos, excluidos, baixasLocais };
+}
+
 async function conferir() {
   const { values: { banco, diretorio, de, ate } } = parseArgs({ options: {
     banco: { type: "string", default: "/data/brisa.db" },
@@ -142,7 +210,8 @@ async function conferir() {
   if (!dataValida(de) || !dataValida(ate) || de > ate) throw new TypeError("PERIODO_INVALIDO");
   if (!statSync(banco, { throwIfNoEntry: false })?.isFile()) throw new TypeError("BANCO_INEXISTENTE");
   const plano = carregarPlanoOperacaoWidesys(diretorio);
-  const { lote, dados, governados, gravados, contas: contasBanco } = lerBanco(banco);
+  const leitura = lerBanco(banco);
+  const { lote, dados, gravados, contas: contasBanco } = leitura;
   const caminhoCatalogos = resolve(diretorio, "..", "catalogos");
   const contasCaptura = existsSync(resolve(caminhoCatalogos, "manifest.json"))
     ? carregarPlanoCatalogosWidesys(caminhoCatalogos).registros.filter(c => c.modulo === "contas") : [];
@@ -177,24 +246,7 @@ async function conferir() {
     grupo.divergentes++;
     for (const [campo] of alterados) grupo.porCampo[campo] = (grupo.porCampo[campo] ?? 0) + 1;
   }
-  const fontes = (await derivarFontesUnificacao(dados, false)).filter(f => f.origem === "WIDESYS");
-  const ativas = filtrarFontesGovernadas(fontes, governados);
-  const linhas = projetarFinanceiroWidesys(ativas, []).linhas;
-  const porChave = new Map(linhas.map(l => [l.chave, l]));
-  const removidas = new Set(fontes.map(f => f.chave).filter(chave => !porChave.has(chave)));
-  const excluidos: Financeiro[] = [], operacionais: Financeiro[] = [], informativos: Financeiro[] = [];
-  for (const r of gravados) {
-    const chave = chaveFonte("WIDESYS", r.escopo.replace("TITULO_", ""), r.id);
-    const linha = porChave.get(chave);
-    if (removidas.has(chave)) excluidos.push(r);
-    else if (linha?.estado === "ATIVO" && !linha.cancelado) {
-      if ("dataPagamento" in r) operacionais.push(r);
-      else if (!linha.contabiliza) informativos.push(r);
-      else if ("vencimento" in r) operacionais.push({ ...r, valorDevido: linha.valor ?? null,
-        valorPago: linha.pago ?? null, valorAberto: linha.aberto ?? null });
-      else operacionais.push({ ...r, valor: (linha.natureza === "SAIDA" ? -1 : 1) * (linha.valor ?? 0) });
-    } else if (linha?.cancelado || !linha) informativos.push(r);
-  }
+  const { operacionais, informativos, excluidos, baixasLocais } = await apurarOperacao(leitura);
   const codigos = [...new Set([
     ...[...contasCaptura, ...contasBanco].map(c => "id:" + c.legadoId),
     ...[...fonte, ...gravados].filter(r => r.escopo === "MOVIMENTO").map(conta).filter(Boolean),
@@ -228,17 +280,18 @@ async function conferir() {
     && geral.totaisGravadosIguais && periodo.totaisGravadosIguais;
   console.log(JSON.stringify({
     capturaId: plano.capturaId, dataNegocio: plano.dataNegocio, de, ate, periodoCoberto, capturaAplicada,
-    criterio: "Centavos. Títulos por vencimento, baixas por pagamento, caixa por data do movimento. Saldo calculado pelo inicial cadastrado mais movimentos assinados, sem somar baixas.",
+    criterio: "Centavos. Títulos por vencimento, baixas por pagamento, caixa por data do movimento. Saldo inicial mais movimentos assinados. O caixa local substitui apenas a parcela espelhada e comprovada no Widesys.",
     coberturaMovimentos: plano.coberturaTemporal.MOVIMENTO, totalGlobalConferido, totalMovimentosOrigem: movimentos?.globalReportedTotal,
     coberturaSaldos, saldosGravadosIguais, saldosOperacionaisIguais, saldos,
     gravacaoIntegra, duplicados, diferencas, semDataNaCaptura: fonte.filter(r => !data(r)).length,
-    baixasLocaisSobreTitulosWidesys: dados.recebimentosWidesysLocais.length, geral, periodo,
+    baixasLocaisSobreTitulosWidesys: dados.recebimentosWidesysLocais.length, baixasLocais, geral, periodo,
   }, null, 2));
   if (!gravacaoIntegra || !saldosGravadosIguais) process.exitCode = 1;
-  else if (!saldosOperacionaisIguais || !geral.totaisOperacionaisIguais || !periodo.totaisOperacionaisIguais) process.exitCode = 2;
+  else if (!saldosOperacionaisIguais || !geral.totaisOperacionaisIguais || !periodo.totaisOperacionaisIguais ||
+    baixasLocais.semEspelhoConfirmado || baixasLocais.titulosComDivergenciaNaOrigem) process.exitCode = 2;
 }
 
-conferir().catch((erro: unknown) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) conferir().catch((erro: unknown) => {
   const codigo = erro instanceof ErroImportacaoOperacaoWidesys ? erro.codigo
     : erro instanceof TypeError && erro.message === "PERIODO_INVALIDO" ? "PERIODO_INVALIDO_USE_AAAA_MM_DD"
     : erro instanceof TypeError && erro.message === "BANCO_INEXISTENTE" ? "BANCO_INEXISTENTE"

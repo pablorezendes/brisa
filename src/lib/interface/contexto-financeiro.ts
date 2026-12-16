@@ -56,13 +56,15 @@ export function contextoFinanceiro(base: string, parametros: ParametrosContexto)
   retorno: string;
   hrefDetalhe: (chave: string, extras?: { destino?: string; buscarDestino?: string }) => string;
   hrefBaixa: (chave: string) => string;
+  hrefPagamento: (chave: string) => string;
   hrefExcluir: (chave: string) => string;
 } | null {
   if (!basePermitida(base, parametros)) return null;
   const filtros = filtrosDaLista(parametros);
   const retorno = href(base, filtros);
-  const abrir = (chave: string, painel: "detalhe" | "excluir" | "baixa", extras?: { destino?: string; buscarDestino?: string }) => {
+  const abrir = (chave: string, painel: "detalhe" | "excluir" | "baixa" | "pagamento", extras?: { destino?: string; buscarDestino?: string }) => {
     if (!chaveFinanceira(chave) || (painel === "baixa" && (base === "/financeiro/contas-a-pagar" || chave.split(":")[1] !== "RECEBER"))) return retorno;
+    if (painel === "pagamento" && (base !== "/financeiro/contas-a-pagar" || !chave.startsWith("WIDESYS:PAGAR:"))) return retorno;
     const p = new URLSearchParams(filtros);
     p.set("registro", chave);
     p.set("painel", painel);
@@ -77,6 +79,7 @@ export function contextoFinanceiro(base: string, parametros: ParametrosContexto)
     retorno,
     hrefDetalhe: (chave, extras) => abrir(chave, "detalhe", extras),
     hrefBaixa: chave => abrir(chave, "baixa"),
+    hrefPagamento: chave => abrir(chave, "pagamento"),
     hrefExcluir: chave => abrir(chave, "excluir"),
   };
 }
@@ -106,8 +109,9 @@ export function validarRetornoFinanceiro(valor: unknown): string | null {
   const registro = parametros.registro;
   const painel = parametros.painel;
   if (registro !== undefined || painel !== undefined) {
-    if (!chaveFinanceira(registro) || (painel !== "detalhe" && painel !== "excluir" && painel !== "baixa")) return null;
+    if (!chaveFinanceira(registro) || (painel !== "detalhe" && painel !== "excluir" && painel !== "baixa" && painel !== "pagamento")) return null;
     if (painel === "baixa" && (base === "/financeiro/contas-a-pagar" || registro.split(":")[1] !== "RECEBER")) return null;
+    if (painel === "pagamento" && (base !== "/financeiro/contas-a-pagar" || !registro.startsWith("WIDESYS:PAGAR:"))) return null;
     p.set("registro", registro);
     p.set("painel", painel);
     if (painel === "detalhe") {

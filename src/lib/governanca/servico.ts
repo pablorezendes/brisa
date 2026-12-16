@@ -13,7 +13,7 @@ type MovimentoVinculo = { tabela: "contrato" | "boleto" | "unidade" | "recebimen
 type Estado = { ativo?: boolean; movimentos?: MovimentoVinculo[]; nome?: string; exclusaoAdministrativa?: boolean; anterior?: { status: string; destinoId: string | null; motivo: string; estadoAnterior: string } | null };
 const chave = (tipo: TipoGovernanca, origemId: string) => ({ tipo_origemId: { tipo, origemId } });
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-const PREFIXO_TITULO_WIDESYS_RECEBER = "WIDESYS:RECEBER:";
+const idTituloWidesys = (chave: string) => /^WIDESYS:(?:RECEBER|PAGAR):(.+)$/.exec(chave)?.[1];
 async function autorizar(tx: Tx, ator: AtorGovernanca, conta = false, restaurar = false) {
   const usuario = await tx.usuario.findUnique({ where: { id: ator.id }, select: {
     id: true, perfil: true, ativo: true, acessoGlobal: true, permissoesExtras: true, permissoesNegadas: true,
@@ -87,8 +87,9 @@ async function vinculos(tx: Tx, tipo: TipoGovernanca, id: string): Promise<Recor
     const d = await tx.despesaDocumento.findUnique({ where: { id: documentoId }, select: { lancamentoCaixaId: true } });
     return { pagamentos: d?.lancamentoCaixaId ? 1 : 0, rateios: await tx.despesaRateio.count({ where: { despesaId: documentoId } }) };
   }
-  if (tipo === "TITULO" && id.startsWith(PREFIXO_TITULO_WIDESYS_RECEBER)) {
-    const baixasLocais = await tx.recebimentoWidesysLocal.count({ where: { tituloId: id.slice(PREFIXO_TITULO_WIDESYS_RECEBER.length) } });
+  const tituloId = tipo === "TITULO" && idTituloWidesys(id);
+  if (tituloId) {
+    const baixasLocais = await tx.recebimentoWidesysLocal.count({ where: { tituloId } });
     return baixasLocais ? { baixasLocais } : {};
   }
   if (tipo === "CAIXA") {
@@ -192,9 +193,10 @@ async function exigirMovimentoSemContaManual(tx: Tx, id: string) {
 }
 
 async function exigirTituloSemBaixaLocal(tx: Tx, id: string) {
-  if (!id.startsWith(PREFIXO_TITULO_WIDESYS_RECEBER)) return;
+  const tituloId = idTituloWidesys(id);
+  if (!tituloId) return;
   const baixa = await tx.recebimentoWidesysLocal.findFirst({
-    where: { tituloId: id.slice(PREFIXO_TITULO_WIDESYS_RECEBER.length) }, select: { id: true },
+    where: { tituloId }, select: { id: true },
   });
   if (baixa) throw new ErroGovernanca("TITULO_COM_BAIXA", TITULO_COM_BAIXA_LOCAL);
 }

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { carteiraIrrestrita, montarPolitica, perfilSomenteLeitura, pode } from "../acesso/politica";
 import { fonteLancamentoCaixa } from "../unificacao/fontes";
+import { apurarBaixasWidesysLocais } from "../unificacao/recebimentos-widesys-locais";
 import { ErroDespesa, LIMITE_RATEIOS, type DespesaEditor, type DestinoCustoDespesa, type TipoDocumentoDespesa, type PagamentoDisponivel, type ResultadoSalvarDespesa, type SalvarDespesaEntrada } from "./tipos";
 import { categoriaDespesa, categoriaWidesys } from "./categorias";
 import { carregarCatalogoDespesas } from "./catalogo-servico";
@@ -113,15 +114,26 @@ async function carregarFonte(tx: Tx, origemChave: string) {
   const id = /^WIDESYS:PAGAR:([^\s:]+)$/.exec(origemChave)?.[1];
   if (!id) throw new ErroDespesa("ORIGEM_INVALIDA", "Selecione uma conta a pagar válida do Widesys.");
   const fonte = await tx.tituloFinanceiroLegado.findUnique({ where: { id }, select: {
-    id: true, origem: true, natureza: true, numeroDocumento: true, pessoaLegadoId: true, emissao: true, competencia: true,
+    id: true, origem: true, natureza: true, escopo: true, legadoId: true, numeroDocumento: true, pessoaLegadoId: true, emissao: true, competencia: true,
     vencimento: true, pagamento: true, valorDevido: true, valorPago: true, valorAberto: true, situacaoNormalizada: true,
     snapshotHash: true, statusImportacao: true,
     planoContaLegadoId: true, planoContaRotulo: true, tipoCobrancaRotulo: true,
+    recebimentosLocais: true,
   } });
   if (!fonte || fonte.origem !== "WIDESYS" || fonte.natureza !== "PAGAR") throw new ErroDespesa("FONTE_NAO_ENCONTRADA", "A conta a pagar de origem não foi encontrada.");
   await exigirAtivo(tx, "TITULO", origemChave);
   if (["QUARENTENA", "AUSENTE_NA_FONTE"].includes(fonte.statusImportacao) || !fonte.valorDevido || fonte.valorDevido < 0) throw new ErroDespesa("FONTE_PENDENTE", "Resolva a inconsistência da conta a pagar antes de ratear.");
-  return fonte;
+  // O editor consome a mesma base da lista, inclusive se o pagamento local
+  // reaparecer no extrato importado. O rateio nunca lança outra saída.
+  const local = apurarBaixasWidesysLocais([fonte], fonte.recebimentosLocais, [], []).porTitulo.get(id);
+  if (local && (local.dominio !== "PAGAR" || local.devido !== fonte.valorDevido)) throw new ErroDespesa("FONTE_ALTERADA", "O total do título mudou no Widesys após a baixa no Brisa. Confira a divergência antes de ratear.");
+  return {
+    ...fonte,
+    baixaRestrita: fonte.recebimentosLocais.some(baixa => baixa.restrito),
+    valorPago: local?.pago ?? fonte.valorPago,
+    pagamento: local?.data ?? fonte.pagamento,
+    situacaoNormalizada: local ? local.aberto > 0 ? "PARCIAL" : "PAGO" : fonte.situacaoNormalizada,
+  };
 }
 
 type DocumentoSigilo = Prisma.DespesaDocumentoGetPayload<{ select: typeof selectDocumento }>;
@@ -153,7 +165,7 @@ export async function obterEditorDespesa(db: PrismaClient, selecao: { id?: strin
     if (documento) await exigirAtivo(tx, "TITULO", origem ?? `BRISA:PAGAR:${documento.id}`);
     const fonte = origem ? await carregarFonte(tx, origem) : null;
     const catalogo = await carregarCatalogoDespesas(tx);
-    if (!pode(politica, "comissoes.ver") && (documento?.restrita || catalogo.find(categoria => categoria.codigo === documento?.categoriaCodigo)?.restrita || comissaoRestrita([
+    if (!pode(politica, "comissoes.ver") && (documento?.restrita || fonte?.baixaRestrita || catalogo.find(categoria => categoria.codigo === documento?.categoriaCodigo)?.restrita || comissaoRestrita([
       documento?.descricao,
       ...(documento?.rateios.flatMap(r => [r.descricao, r.categoria]) ?? []), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo,
     ]) || (origem && await despesaRestritaPorVinculo(tx, origem)))) throw new ErroDespesa("COMISSAO_RESTRITA", "Esta despesa está restrita ao administrador pela categoria, pelo conteúdo ou pela proteção já registrada.");
@@ -171,8 +183,9 @@ export async function obterEditorDespesa(db: PrismaClient, selecao: { id?: strin
     const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
     const categoriaSugerida = catalogo.find(categoria => categoria.codigo === categoriaWidesys(fonte?.planoContaLegadoId)?.codigo && categoria.ativa);
     const categoriaAtual = catalogo.find(categoria => categoria.codigo === documento?.categoriaCodigo) ?? categoriaSugerida;
-    const restrita = !!documento?.restrita || !!categoriaAtual?.restrita || comissaoRestrita([documento?.descricao, ...(documento?.rateios.flatMap(r => [r.categoria, r.descricao]) ?? []), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]);
-    const motivoSigilo = documento?.restrita && politica.perfil === "ADMINISTRADOR" ? await avaliarCorrecaoHonorarios(tx, documento, categoriaAtual, [fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]) : "Esta despesa segue a regra de acesso da categoria e do seu conteúdo.";
+    const restrita = !!documento?.restrita || !!fonte?.baixaRestrita || !!categoriaAtual?.restrita || comissaoRestrita([documento?.descricao, ...(documento?.rateios.flatMap(r => [r.categoria, r.descricao]) ?? []), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]);
+    const motivoSigilo = fonte?.baixaRestrita ? "O pagamento vinculado ao caixa é restrito ao administrador."
+      : documento?.restrita && politica.perfil === "ADMINISTRADOR" ? await avaliarCorrecaoHonorarios(tx, documento, categoriaAtual, [fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]) : "Esta despesa segue a regra de acesso da categoria e do seu conteúdo.";
     return {
       documento: {
         ...(documento ? { id: documento.id } : {}), origemChave: origem, origemHash: fonte?.snapshotHash ?? null,
@@ -217,7 +230,8 @@ export async function buscarPagamentosDisponiveis(db: PrismaClient, filtro: { te
       tx.unificacaoRegistro.findMany({ where: { origem: "BRISA", dominio: "MOVIMENTO" }, select: { origemId: true, status: true, hashFonte: true } }),
     ]);
     const rows = await tx.lancamentoCaixa.findMany({ where: {
-      tipo: "SAIDA", valor: total, id: { notIn: [...inativos.map(i => i.origemId), ...decisoes.filter(d => d.status !== "ATIVO").map(d => d.origemId)] }, despesaDocumento: { is: null },
+      tipo: "SAIDA", valor: total, id: { notIn: [...inativos.map(i => i.origemId), ...decisoes.filter(d => d.status !== "ATIVO").map(d => d.origemId)] },
+      despesaDocumento: { is: null }, recebimentoWidesysLocal: { is: null },
       ...(termo ? { OR: [{ descricao: { contains: termo } }, { data: { contains: termo } }, { caixaOrigem: { contains: termo } }] } : {}),
     }, select: selectCaixa, orderBy: [{ data: "desc" }, { id: "asc" }], take: 30 });
     const porId = new Map(decisoes.map(d => [d.origemId, d]));
@@ -273,11 +287,12 @@ export async function salvarDespesa(db: PrismaClient, input: SalvarDespesaEntrad
       // Remover uma linha não desclassifica anexos e auditorias anteriores.
       // Não existe desclassificação implícita de uma nota já marcada reservada.
       if (input.corrigirSigiloHonorarios) {
+        if (fonte?.baixaRestrita) throw new ErroDespesa("SIGILO_NAO_CORRIGIVEL", "O pagamento vinculado ao caixa é restrito ao administrador.");
         if (!atual?.restrita || !categoriaSelecionada || categoriaSelecionada.restrita || !descricaoHonorariosProfissionais(validado.campos.descricao)) throw new ErroDespesa("SIGILO_NAO_CORRIGIVEL", "A correção exige uma despesa restrita de honorários contábeis ou advocatícios e uma categoria sem restrição.");
         const impedimento = await avaliarCorrecaoHonorarios(tx, atual, categoriaSelecionada, [fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo]);
         if (impedimento || comissaoRestrita([categoriaRotulo, validado.campos.descricao, ...validado.rateios.flatMap(r => [r.categoria, r.descricao])]) || input.pagamento.modo !== "MANTER") throw new ErroDespesa("SIGILO_NAO_CORRIGIVEL", impedimento ?? "Corrija o acesso sem incluir informação de comissão nem alterar o pagamento nesta operação.");
       }
-      const restrita = (!input.corrigirSigiloHonorarios && !!atual?.restrita) || !!categoriaSelecionada?.restrita || comissaoRestrita([
+      const restrita = (!input.corrigirSigiloHonorarios && !!atual?.restrita) || !!fonte?.baixaRestrita || !!categoriaSelecionada?.restrita || comissaoRestrita([
         validado.campos.descricao, atual?.descricao,
         input.pagamento.modo === "REGISTRAR" && !validado.campos.categoriaCodigo ? input.pagamento.categoria : null,
         ...validado.rateios.flatMap(r => [r.descricao, r.categoria]), fonte?.planoContaRotulo, fonte?.tipoCobrancaRotulo,
@@ -287,7 +302,7 @@ export async function salvarDespesa(db: PrismaClient, input: SalvarDespesaEntrad
       ]) || (validado.origemChave && await despesaRestritaPorVinculo(tx, validado.origemChave)))) throw new ErroDespesa("COMISSAO_RESTRITA", "Somente o administrador pode consultar ou alterar esta despesa restrita.");
       if (fonte) {
         if (input.origemHash !== fonte.snapshotHash || (atual && atual.origemHash !== fonte.snapshotHash && !input.confirmarFonteAlterada)) throw new ErroDespesa("FONTE_ALTERADA", "A origem Widesys mudou. Reabra e confira o rateio antes de confirmar a nova versão.");
-        if (input.pagamento.modo !== "MANTER" || input.total !== fonte.valorDevido) throw new ErroDespesa("FONTE_PROTEGIDA", "O valor e o pagamento vêm do Widesys e não podem ser duplicados neste rateio.");
+        if (input.pagamento.modo !== "MANTER" || input.total !== fonte.valorDevido) throw new ErroDespesa("FONTE_PROTEGIDA", "O rateio não altera o valor do título. Para dar baixa, use Registrar pagamento em Contas a pagar.");
       }
       if (atual?.lancamentoCaixaId && (input.total !== atual.total || input.pagamento.modo !== "MANTER")) throw new ErroDespesa("PAGAMENTO_PROTEGIDO", "Esta nota já possui um pagamento. Ajuste somente o rateio, sem alterar o total ou substituir o pagamento.");
       const empreendimentosIds = [...new Set(validado.rateios.map(r => r.empreendimentoId))];
@@ -306,7 +321,7 @@ export async function salvarDespesa(db: PrismaClient, input: SalvarDespesaEntrad
       if (input.pagamento.modo === "VINCULAR") {
         const p = input.pagamento;
         const pagamentoId = texto(p.lancamentoCaixaId, "o pagamento", 100, true)!;
-        const caixa = await tx.lancamentoCaixa.findUnique({ where: { id: pagamentoId }, select: selectCaixa });
+        const caixa = await tx.lancamentoCaixa.findUnique({ where: { id: pagamentoId, recebimentoWidesysLocal: { is: null } }, select: selectCaixa });
         if (!caixa || caixa.tipo !== "SAIDA" || caixa.valor !== validado.campos.total || hash(caixa) !== p.assinatura) throw new ErroDespesa("PAGAMENTO_ALTERADO", "O pagamento não corresponde mais ao valor ou foi alterado. Busque novamente.");
         await exigirAtivo(tx, "CAIXA", caixa.id);
         const decisao = await tx.unificacaoRegistro.findUnique({ where: { chave: `BRISA:MOVIMENTO:${caixa.id}` }, select: { status: true, hashFonte: true } });
@@ -351,6 +366,9 @@ export async function salvarDespesa(db: PrismaClient, input: SalvarDespesaEntrad
         });
       }
       if (validado.rateios.length) await tx.despesaRateio.createMany({ data: validado.rateios.map(r => ({ ...r, despesaId: id })) });
+      if (restrita && fonte?.recebimentosLocais.length) {
+        await tx.recebimentoWidesysLocal.updateMany({ where: { tituloId: fonte.id, restrito: false }, data: { restrito: true } });
+      }
       await tx.despesaEvento.create({ data: { despesaId: id, requestId: input.requestId, requestHash, autorId: ator.id, versao, antes: atual ? JSON.stringify(atual) : null, depois: JSON.stringify({ ...dados, origemChave: validado.origemChave, rateios: validado.rateios,
         ...(input.corrigirSigiloHonorarios ? { correcaoSigiloHonorarios: { confirmadaPeloAdministrador: true, motivo: "HONORARIOS_PROFISSIONAIS", anexosConferidos: atual!.anexos.map(anexo => anexo.id) } } : {}),
       }) } });

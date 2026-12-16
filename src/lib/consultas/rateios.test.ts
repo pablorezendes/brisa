@@ -61,6 +61,21 @@ describe("rateios gerenciais sem duplicação e com carteira isolada", () => {
     expect(await db.lancamentoCaixa.count()).toBe(1);
   });
 
+  it("a baixa local do título Widesys não duplica o custo nem expõe uma saída reservada", async () => {
+    const antes = await consultarResumoRateios(db, politica(), "2026-10");
+    await db.lancamentoCaixa.create({ data: { id: "pix", tipo: "SAIDA", valor: 256000, data: "2026-10-08", mesReferencia: "2026-10", centroCusto: "BRISA", criadoManualBrisa: true } });
+    await db.recebimentoWidesysLocal.create({ data: {
+      id: "baixa", tituloId: "w1", lancamentoCaixaId: "pix", valor: 256000, dataPagamento: "2026-10-08", via: "PIX",
+      usuarioId: "admin", valorPagoOrigemNaBaixa: 0, valorAbertoOrigemNaBaixa: 256000, valorDevidoOrigemNaBaixa: 256000,
+    } });
+    expect(await consultarResumoRateios(db, politica(), "2026-10")).toEqual(antes);
+    const socio = politica("SOCIO", [permitir("EMPREENDIMENTO", "e1")]);
+    expect((await consultarResumoRateios(db, socio, "2026-10")).total).toBe(43000);
+    await db.recebimentoWidesysLocal.update({ where: { id: "baixa" }, data: { restrito: true } });
+    expect(await consultarResumoRateios(db, politica(), "2026-10")).toEqual(antes);
+    expect((await consultarResumoRateios(db, socio, "2026-10")).total).toBe(0);
+  });
+
   it("títulos Widesys usam o snapshot vigente e rateios sem origem Widesys ficam fora", async () => {
     await db.unificacaoRegistro.create({ data: { chave: "WIDESYS:PAGAR:w1", dominio: "PAGAR", origem: "WIDESYS", origemId: "w1", hashFonte: "antiga", status: "PENDENTE", decisao: "MANUAL" } });
     expect((await consultarResumoRateios(db, politica(), "2026-10")).total).toBe(256000);

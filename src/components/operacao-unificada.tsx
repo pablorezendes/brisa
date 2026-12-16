@@ -1,3 +1,5 @@
+import { podePagarWidesys } from "@/lib/pagamentos-widesys/regras";
+import { PagamentoWidesys } from "./pagamento-widesys";
 import Link from "next/link";
 import { listarTitulosFinanceiros, listarUnificados } from "@/lib/consultas/unificacao";
 import { DOMINIOS_UNIFICACAO, type DominioUnificacao } from "@/lib/unificacao/tipos";
@@ -65,7 +67,13 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
   const selecaoValida = (painel === "excluir" || podeDetalhar) && contexto && chaveSelecionada && (chaveSelecionada.startsWith("WIDESYS:") || selecionadoManual || (painel === "detalhe" && chaveSelecionada.startsWith("BRISA:"))) && chaveSelecionada.split(":")[1] === dominio
     && (painel === "detalhe" || painel === "excluir" || (painel === "baixa" && dominio === "RECEBER"))
     && validarRetornoFinanceiro(`${contexto.retorno}${contexto.retorno.includes("?") ? "&" : "?"}${new URLSearchParams({ registro: chaveSelecionada, painel })}`);
-  const conteudoJanela = selecaoValida ? painel === "excluir"
+  const pagamento = painel === "pagamento" && dominio === "PAGAR" && contexto && chaveSelecionada
+    && contexto.hrefPagamento(chaveSelecionada) !== contexto.retorno
+    ? dados.itens.find(item => item.chave === chaveSelecionada && podePagarWidesys(item, acesso)) : undefined;
+  const conteudoJanela = painel === "pagamento" && contexto && dominio === "PAGAR"
+    ? pagamento ? <PagamentoWidesys registro={pagamento} retorno={contexto.retorno} />
+      : <p role="alert">Esta conta não está mais disponível para pagamento nesta lista. Feche a janela e confira o saldo e os filtros.</p>
+    : selecaoValida ? painel === "excluir"
     ? await TelaExclusao({ tipo: "TITULO", origemId: chaveSelecionada!, contexto: { retorno: contexto!.retorno } })
     : await ConferenciaRegistro({ chave: chaveSelecionada!, parametros: parametrosContextuais, contexto: { retorno: contexto!.retorno, hrefDetalhe: contexto!.hrefDetalhe(chaveSelecionada!), hrefExcluir: contexto!.hrefExcluir(chaveSelecionada!), priorizarBaixa: painel === "baixa" } })
     : null;
@@ -112,6 +120,7 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
       natureza: movimento || baixa ? item.natureza ?? null : null,
       hrefDetalhe: hrefDetalhe(item.chave),
       hrefCadastro: contexto || (movimento && item.proveniencia?.tipo === "CADASTRO_MANUAL") ? null : item.href,
+      ...(contexto && podePagarWidesys(item, acesso) ? { hrefPagamento: contexto.hrefPagamento(item.chave) } : {}),
       ...(contexto && tipoBaixa ? { hrefBaixaRecebimento: contexto.hrefBaixa(item.chave) } : {}),
       exclusao: alvo ? {
         href: contexto?.hrefExcluir(item.chave) ?? `/cadastros/governanca?${new URLSearchParams({ tipo: alvo.tipo, origemId: alvo.origemId, modo: "excluir" })}`,
@@ -137,7 +146,7 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
   const mensagemOk = sucesso && <div role="status"><Card nivel="otimo" className="mb-4 p-4 text-sm">{mensagemUnificacao(sucesso)}</Card></div>;
   return <ProvedorRateioDespesa><div>
     <PageHeader titulo={titulo}
-      descricao={dominio === "RECEBER" && itensTabela.some(item => item.hrefBaixaRecebimento) ? "Recebeu um valor? Localize a conta e clique em Dar baixa para registrar o valor total ou parcial." : undefined}
+      descricao={dominio === "PAGAR" && itensTabela.some(item => item.hrefPagamento) ? "Já pagou uma conta? Clique em Registrar pagamento na linha da despesa para dar baixa total ou parcial." : dominio === "RECEBER" && itensTabela.some(item => item.hrefBaixaRecebimento) ? "Recebeu um valor? Localize a conta e clique em Dar baixa para registrar o valor total ou parcial." : undefined}
       acoes={<>
         {!fonteFinanceiraUnica && nativo && podeAbrirRota(acesso, nativo.href.split("?")[0]) ? <Link prefetch={false} href={nativo.href} className={btnSecundario}>{nativo.rotulo}</Link> : null}
         {permiteVerRateio && <>
@@ -182,6 +191,6 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
       />
       {dados.paginas > 1 && <div className="flex justify-end border-t border-contorno p-4"><div className="flex gap-2">{dados.pagina > 1 ? <Link prefetch={false} className={btnSecundario} href={hrefPagina(dados.pagina - 1)}>Anterior</Link> : null}{dados.pagina < dados.paginas ? <Link prefetch={false} className={btnSecundario} href={hrefPagina(dados.pagina + 1)}>Próxima</Link> : null}</div></div>}
     </Card>
-    {conteudoJanela && contexto ? <JanelaContextual titulo={painel === "excluir" ? "Excluir ou restaurar registro" : painel === "baixa" ? "Baixa do título" : "Detalhes do lançamento"} retorno={contexto.retorno} selecao={`${chaveSelecionada}:${painel}`}>{mensagemOk}{conteudoJanela}</JanelaContextual> : null}
+    {conteudoJanela && contexto ? <JanelaContextual titulo={painel === "pagamento" ? "Registrar pagamento" : painel === "excluir" ? "Excluir ou restaurar registro" : painel === "baixa" ? "Baixa do título" : "Detalhes do lançamento"} retorno={contexto.retorno} selecao={`${chaveSelecionada}:${painel}`}>{mensagemOk}{conteudoJanela}</JanelaContextual> : null}
   </div></ProvedorRateioDespesa>;
 }

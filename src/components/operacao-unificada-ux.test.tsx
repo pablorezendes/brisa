@@ -210,8 +210,8 @@ describe("baixa na lista de contas a receber", () => {
     expect(dialogo).toContain('name="dataPagamento"');
     expect(dialogo).toContain('name="via"');
     expect(dialogo).toContain("A partir da primeira baixa no Brisa");
-    expect(dialogo!.indexOf("Confira o recebimento informado pelo Widesys")).toBeGreaterThanOrEqual(0);
-    expect(dialogo!.indexOf("Confira o recebimento informado pelo Widesys")).toBeLessThan(dialogo!.indexOf("Confirmar recebimento"));
+    expect(dialogo!.indexOf("Confira a divergência entre o Widesys e as baixas")).toBeGreaterThanOrEqual(0);
+    expect(dialogo!.indexOf("Confira a divergência entre o Widesys e as baixas")).toBeLessThan(dialogo!.indexOf("Confirmar recebimento"));
     expect(dialogo).toContain("Recebimentos registrados");
     expect(dialogo).toContain("Recebimento de outubro · Widesys");
     expect(dialogo).toContain("Recebimento por Pix · Brisa");
@@ -240,5 +240,33 @@ describe("baixa na lista de contas a receber", () => {
     mocks.acesso.mockResolvedValue({ ...acesso, regras: [{ efeito: "BLOQUEAR", tipo: "EMPREENDIMENTO", recursoId: "carteira-restrita" }] });
     await expect(OperacaoUnificada({ ...tela, parametros: { registro: manual.chave, painel: "baixa" } })).rejects.toThrow("ACESSO_NEGADO");
     expect(mocks.detalhe).not.toHaveBeenCalled();
+  });
+});
+
+describe("Pagamento direto de contas do Widesys", () => {
+  const tela = { titulo: "A pagar", base: "/financeiro/contas-a-pagar", dominio: "PAGAR" } as const;
+  const acesso = { usuarioId: "teste", perfil: "FINANCEIRO", ativo: true, global: true, regras: [],
+    permissoes: ["cadastros.sensiveis", "financeiro.ver", "despesas.ver", "despesas.editar", "caixa.ver", "caixa.editar"] };
+  const titulo = registro({ chave: "WIDESYS:PAGAR:p1", dominio: "PAGAR", origem: "WIDESYS", origemId: "p1", aberto: 1300 });
+  it("preserva os filtros e oferece pagamento sem exigir acesso à tela de unificação", async () => {
+    mocks.listar.mockResolvedValue({ ...lista(), itens: [titulo] });
+    mocks.acesso.mockResolvedValue(acesso);
+    const html = renderToStaticMarkup(await OperacaoUnificada({ ...tela, parametros: { q: "QA", situacao: "aberto", registro: titulo.chave, painel: "pagamento" } }));
+    expect(html).toContain("q=QA&amp;situacao=aberto&amp;registro=WIDESYS%3APAGAR%3Ap1&amp;painel=pagamento");
+    expect(html).toContain("Já lancei esta saída no caixa");
+    expect(html).toContain("Confirmar pagamento");
+    expect(mocks.detalhe).not.toHaveBeenCalled();
+  });
+  it("não oferece baixa para contas quitadas, canceladas, restritas, divergentes ou sem permissão", async () => {
+    mocks.acesso.mockResolvedValue(acesso);
+    for (const caso of [{ aberto: 0 }, { cancelado: true }, { restrito: true }, { avisos: ["BAIXA_ORIGEM_APOS_BRISA"] }, { contabiliza: false }]) {
+      mocks.listar.mockResolvedValue({ ...lista(), itens: [{ ...titulo, ...caso }] });
+      const html = renderToStaticMarkup(await OperacaoUnificada(tela));
+      expect(html).not.toContain("painel=pagamento");
+    }
+    mocks.acesso.mockResolvedValue({ ...acesso, permissoes: ["financeiro.ver", "despesas.ver", "cadastros.sensiveis"] });
+    mocks.listar.mockResolvedValue({ ...lista(), itens: [titulo] });
+    const html = renderToStaticMarkup(await OperacaoUnificada({ ...tela, parametros: { registro: titulo.chave, painel: "pagamento" } }));
+    expect(html).not.toContain("Confirmar pagamento");
   });
 });

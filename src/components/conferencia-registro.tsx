@@ -1,3 +1,5 @@
+import { podePagarWidesys } from "@/lib/pagamentos-widesys/regras";
+import { PagamentoWidesys } from "./pagamento-widesys";
 import { acessoAtual, exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
@@ -43,12 +45,12 @@ function detalhesFinanceiros({ registro, baixas, rota, contextual, excluir, acao
       {!priorizarBaixa && avisos}
       <CamposRegistroConferencia campos={Object.entries(registro.campos).filter(([chave]) => campoVisivel(registro, chave)).map(([chave, campo]) => ({ chave, campo: campoProjetado(campo) }))} />
     </Card>
-    {!priorizarBaixa && acao && <details className="rounded-xl border border-contorno bg-carta p-4">
-      <summary className="cursor-pointer text-sm font-semibold text-oliva-escura">Dar baixa nesta conta</summary>
+    {!priorizarBaixa && acao && (registro.dominio === "MOVIMENTO" ? acao : <details className="rounded-xl border border-contorno bg-carta p-4">
+      <summary className="cursor-pointer text-sm font-semibold text-oliva-escura">{registro.dominio === "PAGAR" ? "Registrar pagamento" : "Dar baixa nesta conta"}</summary>
       <div className="mt-3">{acao}</div>
-    </details>}
+    </details>)}
     {baixas.length ? <Card className="divide-y divide-contorno overflow-hidden">
-      <h2 className="p-4 text-sm font-bold">{registro.dominio === "RECEBER" ? "Recebimentos registrados" : "Baixas registradas no Widesys"}</h2>
+      <h2 className="p-4 text-sm font-bold">{registro.dominio === "RECEBER" ? "Recebimentos registrados" : "Pagamentos registrados"}</h2>
       {baixas.map(baixa => <details key={baixa.chave} className="p-4">
         <summary className="cursor-pointer text-xs font-semibold text-oliva-escura"><span className="break-words">{dataUnificada(baixa.data)} · {baixa.descricao} · {baixa.origem === "WIDESYS" ? "Widesys" : "Brisa"}</span><span className="ml-2 inline-block"><Sigilo><Dinheiro centavos={baixa.valor} /></Sigilo></span></summary>
         <div className="mt-3"><EstadoUnificado item={baixa} /></div>
@@ -84,7 +86,9 @@ export async function ConferenciaRegistro({ chave, contexto }: {
     const podeEditarCaixa = manual && carteiraIrrestrita(acesso) && pode(acesso, "caixa.editar");
     const tipoBaixa = tipoBaixaRecebimento(registro, acesso);
     const registrarBaixa = tipoBaixa === "WIDESYS" ? registrarBaixaRecebimentoWidesys : registrarBaixaRecebimentoManual;
-    const acao = tipoBaixa
+    const acao = podePagarWidesys(registro, acesso)
+      ? <PagamentoWidesys registro={registro} retorno={contexto?.retorno ?? rotaFinanceira} />
+      : tipoBaixa
       ? <Card className="p-5">
           <h3 className="text-sm font-bold">Registrar recebimento</h3>
           <div className="mb-4 mt-1 space-y-1 text-sm text-tinta-suave">
@@ -113,7 +117,7 @@ export async function ConferenciaRegistro({ chave, contexto }: {
         : podeEditarCaixa && registro.dominio === "MOVIMENTO" && registro.href
           ? <Link href={registro.href} className={btnSecundario}>Editar movimento</Link>
           : undefined;
-    return detalhesFinanceiros({ registro, baixas: baixas.filter(baixa => baixa.origem === "WIDESYS" || (baixa.dominio === "BAIXA_RECEBER" && baixa.lancamentoManual)), rota: rotaFinanceira, contextual: Boolean(contexto), excluir, acao, priorizarBaixa: contexto?.priorizarBaixa });
+    return detalhesFinanceiros({ registro, baixas: baixas.filter(baixa => baixa.origem === "WIDESYS" || (baixa.dominio === `BAIXA_${registro.dominio}` && baixa.lancamentoManual)), rota: rotaFinanceira, contextual: Boolean(contexto), excluir, acao, priorizarBaixa: contexto?.priorizarBaixa });
   }
   return <div className="min-w-0 space-y-4">
     <PageHeader titulo={registro.titulo} descricao={`${ROTULOS_DOMINIO[registro.dominio]} · ${registro.descricao}`} acoes={<>

@@ -98,12 +98,13 @@ describe("conferência dentro da lista financeira", () => {
     const planilha = registro({ chave: "BRISA:PAGAR:planilha", origem: "BRISA", proveniencia: { arquivo: "fixture.xlsx", aba: "Caixa distinto", linha: 12 }, campos: reservado });
     const baixa = registro({ chave: "WIDESYS:BAIXA_PAGAR:b1", dominio: "BAIXA_PAGAR", data: "2026-06-10", valor: 10000, campos: { documento: { rotulo: "Documento", valor: "RECIBO-TESTE" }, ...reservado } });
     const baixaArquivada = registro({ chave: "BRISA:BAIXA_PAGAR:b2", origem: "BRISA", dominio: "BAIXA_PAGAR", descricao: "BAIXA-ARQUIVADA" });
-    mocks.detalhe.mockResolvedValue({ registro: principal, candidatos: [candidato], fontes: [principal, planilha], historico: [], baixas: [baixa, baixaArquivada] });
+    mocks.detalhe.mockResolvedValue({ registro: principal, candidatos: [candidato], fontes: [principal, planilha], historico: [], baixas: [baixa, baixaArquivada, { ...baixaArquivada, chave: 'BRISA:BAIXA_PAGAR:local', lancamentoManual: true, descricao: 'PAGAMENTO-BRISA' }] });
     const html = renderToStaticMarkup(await ConferenciaRegistro({ chave: principal.chave, parametros: { destino: candidato.chave }, contexto }));
     expect(html).toContain("sm:grid-cols-2");
     expect(html).not.toContain("min-w-[230px]");
-    expect(html).toContain("Baixas registradas no Widesys");
+    expect(html).toContain("Pagamentos registrados");
     expect(html).toContain("RECIBO-TESTE");
+    expect(html).toContain("PAGAMENTO-BRISA");
     expect(html).not.toMatch(/comparacao|destinoChave|fixture\.xlsx|Caixa distinto|BAIXA-ARQUIVADA/);
     expect(html).not.toContain("WIDESYS%3ABAIXA_PAGAR%3Ab1");
     expect(html).not.toContain("SEGREDO_");

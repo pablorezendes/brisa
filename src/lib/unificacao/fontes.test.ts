@@ -174,6 +174,35 @@ describe("fotografia compacta das fontes de unificação", () => {
     expect(depois.find(linha => linha.chave === "BRISA:BAIXA_RECEBER:local-1")).toMatchObject({ valor: 25000, contabiliza: false, tituloChave: "WIDESYS:RECEBER:titulo" });
   });
 
+  it("retém a saída direta da conta a pagar sem ocultar movimentos anteriores, de outro título ou de sentido oposto", async () => {
+    const baixa = { id: "local", tituloId: "pagar", lancamentoCaixaId: "saida", valor: 25000, dataPagamento: "2026-06-18",
+      via: "PIX", criadoEm: new Date("2026-06-18T18:00:00Z"), valorDevidoOrigemNaBaixa: 103000,
+      valorPagoOrigemNaBaixa: 50000, valorAbertoOrigemNaBaixa: 53000, restrito: true };
+    const saida = { ...dados.movimentos[0], id: "direta", legadoId: "7", natureza: "SAIDA", tituloEscopo: "TITULO_PAGAR",
+      valor: -25000, dataMovimento: baixa.dataPagamento, importadoEm: new Date("2026-06-19T18:00:00Z") };
+    const fontes = await derivarFontesUnificacao({
+      ...dados,
+      titulos: [...dados.titulos, { ...dados.titulos[0], id: "pagar", escopo: "TITULO_PAGAR", natureza: "PAGAR" }],
+      recebimentosWidesysLocais: [baixa],
+      caixa: [{ ...dados.caixa[0], id: baixa.lancamentoCaixaId, criadoManualBrisa: true, valor: baixa.valor, data: baixa.dataPagamento }],
+      movimentos: [
+        saida,
+        { ...saida, id: "anterior", legadoId: "8", importadoEm: new Date("2026-06-18T15:00:00Z") },
+        { ...saida, id: "outro", legadoId: "9", tituloLegadoId: "outro" },
+        { ...saida, id: "entrada", legadoId: "10", natureza: "ENTRADA", tituloEscopo: "TITULO_RECEBER" },
+        { ...saida, id: "sem-titulo", legadoId: "11", tituloEscopo: null, tituloLegadoId: null },
+      ],
+    }, false);
+    const linhas = projetarFinanceiroWidesys(fontes, []).linhas;
+    expect(linhas.find(l => l.chave === "WIDESYS:MOVIMENTO:direta")).toMatchObject({ valor: 0, contabiliza: false, informativo: true });
+    for (const id of ["anterior", "outro", "entrada", "sem-titulo"]) {
+      expect(linhas.find(l => l.chave === `WIDESYS:MOVIMENTO:${id}`)).toMatchObject({ valor: 25000, contabiliza: true });
+    }
+    expect(linhas.find(l => l.chave === "BRISA:MOVIMENTO:saida")).toMatchObject({ valor: 25000, contabiliza: true, restrito: true });
+    expect(linhas.find(l => l.chave === "WIDESYS:PAGAR:pagar")).toMatchObject({ pago: 75000, aberto: 28000, restrito: true });
+    expect(linhas.find(l => l.chave === "WIDESYS:RECEBER:titulo")).toMatchObject({ pago: 50000, aberto: 53000 });
+  });
+
   it("mantém o saldo local e indica conferência quando a captura traz apenas totais divergentes ou perde o título", async () => {
     const leitura = await derivarFontesUnificacao({
       ...dados,

@@ -62,7 +62,7 @@ describe("rateio manual na própria tela", () => {
     expect(html).not.toContain('type="password"');
     expect(html).toContain("Adicionar empreendimento ou serviço");
     expect(html).toContain("Salvar rascunho");
-    expect(html).toContain("Situação do pagamento no Widesys");
+    expect(html).toContain("Situação do pagamento");
     expect(html).not.toContain('name="modoPagamento"');
     expect(html).toContain("CPF/CNPJ do fornecedor para proteção adicional");
     expect(html).toContain("Salve a despesa primeiro para anexar");
@@ -72,7 +72,7 @@ describe("rateio manual na própria tela", () => {
     mocks.visiveis = true;
     const html = formulario({ ...editor, documento: { ...editor.documento, origemChave: "WIDESYS:PAGAR:t1", numero: "", emissao: "" }, pagamento: { ...editor.pagamento, origem: "WIDESYS", valor: 10000, situacao: "PAGO" }, permitePagamento: false });
     expect(html).toContain("pode completar os dados locais");
-    expect(html).toContain("Situação do pagamento no Widesys");
+    expect(html).toContain("Situação do pagamento");
     expect(html).not.toContain('name="modoPagamento"');
     expect(html).toMatch(/Valor total \(R\$\)<input[^>]*readOnly/);
     expect(html).not.toMatch(/Número do documento<input[^>]*readOnly/);
@@ -102,7 +102,7 @@ describe("rateio manual na própria tela", () => {
     expect(html).not.toContain("Adicionar empreendimento ou serviço");
     expect(html).not.toContain("Falta distribuir");
     expect(html).toContain("sem distribuir custos para imóveis ou empreendimentos");
-    expect(html).toContain("Situação do pagamento no Widesys");
+    expect(html).toContain("Situação do pagamento");
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Salvar dados da despesa<\/button>/);
     expect(html).not.toContain("Administração/comissão");
     expect(mocks.salvar).not.toHaveBeenCalled();

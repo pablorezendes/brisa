@@ -158,6 +158,65 @@ describe("leitura financeira restrita ao domínio — paridade real com SQLite",
     expect(await db.lancamentoCaixa.count({ where: { criadoManualBrisa: true } })).toBe(1);
   });
 
+  it("mantém o pagamento anterior e soma cada saída local uma vez na lista e no caixa após reimportar", async () => {
+    const opcoes = { somenteWidesysFinanceiro: true };
+    const tituloChave = "WIDESYS:PAGAR:p1";
+    const importadoEm = new Date("2026-10-18T10:00:00Z");
+    await db.tituloFinanceiroLegado.update({ where: { id: "p1" }, data: { valorPago: 1000, valorAberto: 4000, situacaoNormalizada: "PARCIAL" } });
+    await db.baixaFinanceiraLegado.update({ where: { id: "baixa" }, data: { valor: 1000, dataPagamento: "2026-10-17",
+      movimentoLegadoId: "saida-1", importadoEm } });
+    await db.movimentoFinanceiroLegado.create({ data: { ...captura, id: "anterior", legadoId: "saida-1", ultimoItemId: "item-saida-1",
+      natureza: "SAIDA", valor: -1000, dataMovimento: "2026-10-17", importadoEm } });
+    const registrar = async (id: string, valor: number, dataPagamento: string) => {
+      await db.lancamentoCaixa.create({ data: { id, tipo: "SAIDA", valor, data: dataPagamento,
+        mesReferencia: "2026-10", centroCusto: "GERAL", criadoManualBrisa: true } });
+      await db.recebimentoWidesysLocal.create({ data: { id: `baixa-${id}`, tituloId: "p1", lancamentoCaixaId: id, valor, dataPagamento,
+        via: "PIX", usuarioId: "teste", criadoEm: new Date(`${dataPagamento}T12:00:00Z`),
+        valorDevidoOrigemNaBaixa: 5000, valorPagoOrigemNaBaixa: 1000, valorAbertoOrigemNaBaixa: 4000 } });
+    };
+    const verificar = async (pago: number, totalSaidas: number, avisos: string[] = []) => {
+      const completa = await lerOperacaoUnificada(db, opcoes);
+      const lista = await lerListaFinanceira(db, "PAGAR", opcoes);
+      const titulo = lista.linhas.find(linha => linha.chave === tituloChave);
+      expect(titulo).toEqual(completa.linhas.find(linha => linha.chave === tituloChave));
+      expect(titulo).toMatchObject({ pago, aberto: 5000 - pago, valor: 5000, baixaLocalWidesys: true, contabiliza: true, avisos,
+        vencimento: "2026-10-15", competencia: "2026-10", campos: { situacao: { valor: pago === 5000 ? "Quitado" : "Parcialmente pago" } } });
+      const saidas = completa.linhas.filter(linha => linha.dominio === "MOVIMENTO" && linha.contabiliza && linha.natureza === "SAIDA");
+      expect(saidas.reduce((soma, item) => soma + (item.valor ?? 0), 0)).toBe(totalSaidas);
+      expect(saidas.find(linha => linha.chave === "WIDESYS:MOVIMENTO:anterior")?.valor).toBe(1000);
+      expect(saidas.find(linha => linha.chave === "BRISA:MOVIMENTO:pix")).toMatchObject({ tituloChave, baixaLocalWidesys: true, valor: 1500 });
+      expect(completa.linhas.find(linha => linha.chave === "BRISA:BAIXA_PAGAR:baixa-pix")).toMatchObject({
+        tituloChave, valor: 1500, data: "2026-10-21", contabiliza: false, informativo: true });
+      expect(completa.linhas.some(linha => linha.chave === "BRISA:BAIXA_RECEBER:baixa-pix")).toBe(false);
+      return completa.linhas;
+    };
+    await registrar("pix", 1500, "2026-10-21");
+    await verificar(2500, 2500);
+    await registrar("pix-2", 2500, "2026-10-22");
+    await verificar(5000, 5000);
+
+    // Na origem o Pix de 15,00 passou a compor um débito de 19,00. Só os 4,00 restantes entram.
+    const novaCaptura = new Date("2026-10-23T12:00:00Z");
+    await db.tituloFinanceiroLegado.update({ where: { id: "p1" }, data: { valorPago: 2500, valorAberto: 2500 } });
+    await db.baixaFinanceiraLegado.create({ data: { ...captura, id: "espelho", legadoId: "pgto-2", ultimoItemId: "item-pgto-2",
+      escopo: "BAIXA_PAGAR", natureza: "PAGAMENTO", tituloEscopo: "TITULO_PAGAR", tituloLegadoId: "p1-externo", movimentoLegadoId: "saida-2",
+      valor: 1500, forma: "Pix", dataPagamento: "2026-10-21", importadoEm: novaCaptura } });
+    await db.movimentoFinanceiroLegado.create({ data: { ...captura, id: "agrupado", legadoId: "saida-2", ultimoItemId: "item-saida-2",
+      natureza: "SAIDA", valor: -1900, dataMovimento: "2026-10-21", importadoEm: novaCaptura } });
+    const depois = await verificar(5000, 5400);
+    expect(depois.some(linha => linha.chave === "WIDESYS:BAIXA_PAGAR:espelho")).toBe(false);
+    expect(depois.find(linha => linha.chave === tituloChave)?.data).toBe("2026-10-22");
+
+    await despesaSintetica();
+    await db.despesaDocumento.update({ where: { id: "nota-nativa" }, data: { origemChave: tituloChave, restrita: true } });
+    await db.baixaFinanceiraLegado.update({ where: { id: "espelho" }, data: { estornada: true } });
+    const restritas = await verificar(5000, 5400, ["BAIXA_ORIGEM_APOS_BRISA"]);
+    for (const chave of [tituloChave, "BRISA:BAIXA_PAGAR:baixa-pix", "BRISA:MOVIMENTO:pix", "WIDESYS:MOVIMENTO:agrupado"]) {
+      expect(restritas.find(linha => linha.chave === chave)?.restrito).toBe(true);
+    }
+    expect(await db.lancamentoCaixa.count({ where: { tipo: "SAIDA" } })).toBe(2);
+  });
+
   it("nota com várias parcelas aparece uma única vez em pagar e conserva uma única saída", async () => {
     await despesaSintetica(true);
     const dados = await paridade("PAGAR");

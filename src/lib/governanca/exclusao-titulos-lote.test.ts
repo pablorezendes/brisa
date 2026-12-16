@@ -105,7 +105,7 @@ async function notaComRateio(origemChave: string | null = null) {
   } });
 }
 
-async function criarTituloComReferencias() {
+async function criarTituloComReferencias(natureza: "PAGAR" | "RECEBER" = "RECEBER") {
   const captura = { origem: "WIDESYS", capturadoEm: new Date("2026-10-22T12:00:00Z"), snapshot: "{}", snapshotHash: "sintetico" };
   await db.pessoa.createMany({ data: [
     { id: "pessoa-legado", legadoId: "pessoa-externa", nome: "Inquilino pelo contrato", nomeNorm: "INQUILINO PELO CONTRATO", ...captura },
@@ -117,7 +117,7 @@ async function criarTituloComReferencias() {
     { id: "parte-ignorada", legadoId: "parte-ignorada", ultimoItemId: "item-ignorado", contratoId: "contrato-legado", contratoLegadoId: "contrato-externo", papel: "INQUILINO", pessoaLegadoId: "pessoa-ignorada", ordem: 0, statusImportacao: "QUARENTENA", ...captura },
     { id: "parte-valida", legadoId: "parte-valida", ultimoItemId: "item-valido", contratoId: "contrato-legado", contratoLegadoId: "contrato-externo", papel: "INQUILINO", pessoaLegadoId: "pessoa-externa", ordem: 1, ...captura },
   ] });
-  const titulo = { id: "titulo-referencia", legadoId: "titulo-externo", escopo: "TITULO_RECEBER", ultimoItemId: "item-titulo", natureza: "RECEBER", situacaoNormalizada: "PENDENTE", pessoaLegadoId: null, contratoLegadoId: "contrato-externo", valorDevido: null, valorOriginal: 99999, tipoCobrancaRotulo: "Aluguel", competencia: "2026-10", ...captura };
+  const titulo = { id: "titulo-referencia", legadoId: "titulo-externo", escopo: `TITULO_${natureza}`, ultimoItemId: "item-titulo", natureza, situacaoNormalizada: "PENDENTE", pessoaLegadoId: null, contratoLegadoId: "contrato-externo", valorDevido: null, valorOriginal: 99999, tipoCobrancaRotulo: "Aluguel", competencia: "2026-10", ...captura };
   await db.tituloFinanceiroLegado.create({ data: titulo });
   return titulo;
 }
@@ -307,31 +307,33 @@ describe("exclusão administrativa agrupada de títulos", () => {
     expect(consultas.join(" ")).not.toContain("UnificacaoRegistro");
   });
 
-  it("protege título com recebimento local e sua entrada, inclusive após uma prévia de lote", async () => {
-    const titulo = await criarTituloComReferencias();
-    const chaveTitulo = `WIDESYS:RECEBER:${titulo.id}`;
-    const chaves = [chaveTitulo, chave("r2")];
-    const antes = await previaExclusaoTitulosLote(db, "RECEBER", chaves, ator);
+  it.each(["RECEBER", "PAGAR"] as const)("protege título a %s com baixa local e seu lançamento, inclusive após a prévia do lote", async natureza => {
+    const titulo = await criarTituloComReferencias(natureza);
+    await db.tituloFinanceiroLegado.create({ data: { ...titulo, id: "outro", legadoId: "externo-outro", ultimoItemId: "item-outro" } });
+    const chaveTitulo = `WIDESYS:${natureza}:${titulo.id}`;
+    const outro = `WIDESYS:${natureza}:outro`;
+    const chaves = [outro, chaveTitulo];
+    const antes = await previaExclusaoTitulosLote(db, natureza, chaves, ator);
 
     await db.lancamentoCaixa.create({ data: {
-      id: "entrada-baixa", mesReferencia: "2026-10", centroCusto: "GERAL", tipo: "ENTRADA", data: "2026-10-24", valor: 1000, criadoManualBrisa: true,
+      id: "caixa-baixa", mesReferencia: "2026-10", centroCusto: "GERAL", tipo: natureza === "PAGAR" ? "SAIDA" : "ENTRADA", data: "2026-10-24", valor: 1000, criadoManualBrisa: true,
     } });
     await db.recebimentoWidesysLocal.create({ data: {
-      id: "baixa-local", tituloId: titulo.id, lancamentoCaixaId: "entrada-baixa", valor: 1000, dataPagamento: "2026-10-24", via: "PIX",
+      id: "baixa-local", tituloId: titulo.id, lancamentoCaixaId: "caixa-baixa", valor: 1000, dataPagamento: "2026-10-24", via: "PIX",
       valorPagoOrigemNaBaixa: 0, valorAbertoOrigemNaBaixa: 99999, valorDevidoOrigemNaBaixa: 99999, usuarioId: ator.id,
     } });
 
-    await expect(previaExclusaoTitulosLote(db, "RECEBER", chaves, ator)).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
-    await expect(excluirTitulosLote(db, "RECEBER", antes.itens, "Duplicata conferida", ator)).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
+    await expect(previaExclusaoTitulosLote(db, natureza, chaves, ator)).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
+    await expect(excluirTitulosLote(db, natureza, antes.itens, "Duplicata conferida", ator)).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
     const previaTitulo = await previaGovernanca(db, "TITULO", chaveTitulo);
     expect(previaTitulo).toMatchObject({ bloqueioExclusao: expect.any(String), vinculos: { baixasLocais: 1 } });
     await expect(excluirAdministrativamente(db, "TITULO", chaveTitulo, "Duplicata conferida", { ...ator, administrador: true, assinaturaPrevia: previaTitulo.assinatura })).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
-    await expect(descartarTitulo(db, chaveTitulo, chave("r2"), "Duplicata conferida", { ...ator, administrador: true })).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
+    await expect(descartarTitulo(db, chaveTitulo, outro, "Duplicata conferida", { ...ator, administrador: true })).rejects.toMatchObject({ codigo: "TITULO_COM_BAIXA" });
 
-    const previaCaixa = await previaGovernanca(db, "CAIXA", "entrada-baixa");
+    const previaCaixa = await previaGovernanca(db, "CAIXA", "caixa-baixa");
     expect(previaCaixa).toMatchObject({ bloqueioExclusao: expect.any(String), podeExcluir: false, vinculos: { baixasLocais: 1 } });
-    await expect(excluirAdministrativamente(db, "CAIXA", "entrada-baixa", "Movimento conferido", { ...ator, administrador: true, assinaturaPrevia: previaCaixa.assinatura })).rejects.toMatchObject({ codigo: "CONTA_VINCULADA" });
-    await expect(excluirRecurso(db, "CAIXA", "entrada-baixa", "Movimento conferido", { ...ator, administrador: true })).rejects.toMatchObject({ codigo: "CONTA_VINCULADA" });
+    await expect(excluirAdministrativamente(db, "CAIXA", "caixa-baixa", "Movimento conferido", { ...ator, administrador: true, assinaturaPrevia: previaCaixa.assinatura })).rejects.toMatchObject({ codigo: "CONTA_VINCULADA" });
+    await expect(excluirRecurso(db, "CAIXA", "caixa-baixa", "Movimento conferido", { ...ator, administrador: true })).rejects.toMatchObject({ codigo: "CONTA_VINCULADA" });
     expect(await db.recursoGovernado.count()).toBe(0);
     expect(await db.recebimentoWidesysLocal.count()).toBe(1);
     expect(await db.lancamentoCaixa.count()).toBe(1);

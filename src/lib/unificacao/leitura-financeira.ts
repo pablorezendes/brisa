@@ -7,7 +7,8 @@ import { projetarFinanceiroWidesys } from "./projecao-widesys";
 
 /**
  * Lista financeira: preserva todas as fontes do domínio e suas dependências,
- * mas não lê caixa inteiro, baixas, parâmetros e cadastros nativos não utilizados.
+ * mas não lê caixa inteiro, parâmetros e cadastros nativos não utilizados.
+ * As baixas importadas só são consultadas para títulos com baixa local.
  * Em PAGAR, lê somente a saída vinculada a cada nota nativa para conferir o
  * pagamento único, sem carregar as parcelas de rateio nem somá-las ao título.
  * Sem cache entre requisições. A fotografia permanece transacional; a CPU
