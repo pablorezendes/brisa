@@ -18,6 +18,11 @@ import { buscarContratoWidesysParaRecebimento } from "@/lib/consultas/contratos-
 
 const VIAS = new Set(["PIX", "BOLETO", "DINHEIRO", "TRANSFERENCIA"]);
 
+function repasse(form: FormData, campo: string) {
+  const texto = campoLancamento(form, campo);
+  return !texto || /^0(?:[,.]0{1,2})?$/.test(texto) ? 0 : valorLancamento(texto);
+}
+
 function registrarEntrada(tx: Prisma.TransactionClient, entrada: { id: string; recebimentoId: string; data: string; valor: number; descricao: string }) {
   return tx.lancamentoCaixa.create({
     data: {
@@ -88,7 +93,10 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
 
   const mes = vencimento.slice(0, 7);
   const contratoWidesysId = contratoId.startsWith("WIDESYS:") ? contratoId.slice("WIDESYS:".length) : null;
-  const taxaComissaoBps = contratoWidesysId ? null : await taxaComissaoParaMes(mes);
+  const aluguel = campoLancamento(form, "aluguel") === "sim";
+  const iptu = aluguel ? repasse(form, "iptu") : 0;
+  const cond = aluguel ? repasse(form, "cond") : 0;
+  if (iptu === null || cond === null || iptu + cond >= valor) return { erro: "Confira o IPTU e o condomínio. A soma deve ser menor que o valor total." };
   try {
     const erro = await prisma.$transaction(async tx => {
       if (await mesFechado(tx, mes, dataPagamento)) {
@@ -115,10 +123,19 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
         const chaveDuplicidade = createHash("sha256").update(JSON.stringify([
           contrato.id, vencimento, valor, normalizar(descricao),
         ])).digest("hex");
+        const empreendimentoId = campoLancamento(form, "empreendimentoId");
+        if (aluguel && (!empreendimentoId || !await tx.empreendimento.findFirst({
+          where: { id: empreendimentoId, ativo: true }, select: { id: true },
+        }) || !await recursoEstaAtivo(tx, "EMPREENDIMENTO", empreendimentoId))) {
+          return "Selecione um empreendimento ativo para o aluguel.";
+        }
         await tx.contaReceberContratoLegado.create({ data: {
           id, contratoLegadoId: contrato.id, descricao, valor, recebido: recebido ?? 0, competencia: mes, vencimento,
           dataPagamento: dataPagamento || null, via, chaveDuplicidade, usuarioId: acesso.usuarioId,
           restrito: contemComissaoRestrita(descricao), criadoEm: new Date(),
+          aluguel: aluguel ? { create: {
+            empreendimentoId, iptu, cond, taxaBps: await taxaComissaoParaMes(mes, empreendimentoId, tx),
+          } } : undefined,
         } });
         if (recebido !== null) await registrarEntradaContratoLegado(tx, {
           id, contaId: id, dataPagamento, valor: recebido, descricao, via: via!, usuarioId: acesso.usuarioId,
@@ -136,7 +153,8 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
       }
       await tx.recebimento.create({
         data: {
-          id, contratoId: contrato.id, empreendimentoId, valor, recebido, via, taxaComissaoBps: taxaComissaoBps!,
+          id, contratoId: contrato.id, empreendimentoId, valor: valor - iptu - cond, iptu, cond, recebido, via,
+          taxaComissaoBps: await taxaComissaoParaMes(mes, empreendimentoId, tx),
           criadoManualBrisa: true, vencimentoManual: vencimento, mesLancamento: mes, competencia: mes,
           dataPagamento: dataPagamento || null, observacao: descricao,
         },

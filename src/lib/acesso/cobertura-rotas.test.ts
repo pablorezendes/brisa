@@ -72,6 +72,7 @@ const ACTIONS = [
   "financeiro/automacoes/actions.ts",
   "financeiro/boletos/actions.ts",
   "financeiro/conciliacao/actions.ts",
+  "financeiro/comissoes/actions.ts",
   "financeiro/contas-bancarias/actions.ts",
   "financeiro/contas-a-pagar/rateio-actions.ts",
   "financeiro/contas-a-pagar/novo/actions.ts",
@@ -107,6 +108,7 @@ function validarImportacao(ast: ts.SourceFile, guarda: string) {
     && n.importClause.namedBindings.elements.some(e => e.name.text === guarda));
 }
 function permissaoEsperada(arquivo: string, nome: string): string {
+  if (arquivo === "financeiro/comissoes/actions.ts") return "comissoes.ver";
   if (arquivo === "financeiro/contas-a-pagar/novo/actions.ts") return "despesas.editar";
   if (arquivo === "recebimentos/revisao-actions.ts") return nome === "carregarRevisaoRecebimento" ? "financeiro.ver" : "unificacao.editar";
   if (arquivo === "financeiro/contas-a-pagar/rateios-consulta.ts") return "despesas.ver";

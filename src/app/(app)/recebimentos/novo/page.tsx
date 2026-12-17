@@ -4,6 +4,7 @@ import { acessoAtual, exigirPaginaAcesso, exigirPermissaoAcesso } from "@/lib/ac
 import { pode } from "@/lib/acesso/politica";
 import { exigirPermissaoFinanceira } from "@/lib/autorizacao";
 import { prisma } from "@/lib/db";
+import { empreendimentosAtivos } from "@/lib/comissoes/regras";
 import { listarContratosParaRecebimento } from "@/lib/consultas/contratos-para-recebimento";
 import { hojeISO } from "@/lib/dominio/periodo";
 import { voltarParaContas } from "@/lib/interface/retorno-nova-conta";
@@ -18,7 +19,7 @@ export default async function PaginaNovaContaReceber({ searchParams }: { searchP
   await exigirPermissaoAcesso("recebimentos.editar", { global: true });
   await exigirPermissaoFinanceira("CONCILIAR_PAGAMENTOS");
   const permiteReceber = pode(await acessoAtual(), "caixa.editar");
-  const contratos = await listarContratosParaRecebimento(prisma);
+  const [contratos, empreendimentos] = await Promise.all([listarContratosParaRecebimento(prisma), empreendimentosAtivos(prisma)]);
   const cancelar = voltarParaContas("/recebimentos", (await searchParams)?.voltar);
 
   return (
@@ -28,7 +29,7 @@ export default async function PaginaNovaContaReceber({ searchParams }: { searchP
       <Card className="max-w-3xl p-5">
         {contratos.length ? (
           <FormularioReceber acao={salvarRecebimentoManual.bind(null, randomUUID())} cancelar={cancelar}
-            hoje={hojeISO()} permiteReceber={permiteReceber} contratos={contratos} />
+            hoje={hojeISO()} permiteReceber={permiteReceber} contratos={contratos} empreendimentos={empreendimentos} />
         ) : (
           <p className="text-sm text-tinta-suave">Não há contratos vigentes disponíveis para esta cobrança.</p>
         )}

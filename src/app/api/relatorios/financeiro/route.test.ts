@@ -32,7 +32,7 @@ const fluxo: FluxoConsultado = {
   contas: [{ id: "w-1", nome: "Banco sintético" }], conta: "Banco sintético", aviso: "", semConta: 0,
   inicial: 10000, entradas: 0, saidas: 2510, variacao: -2510, final: 7490,
   linhas: [{ id: "5", data: "2026-10-10", hora: "12:30:00", valor: -2510, saldo: 7490,
-    conta: "Banco sintético", plano: "Manutenção", documento: null, pessoa: "Pessoa de teste", forma: "PIX" }],
+    contaChave: "w-1", conta: "Banco sintético", plano: "Manutenção", documento: null, pessoa: "Pessoa de teste", forma: "PIX" }],
 };
 const baixar = (parametros: string) => GET(new Request("https://brisa.test/api/relatorios/financeiro?" + parametros));
 

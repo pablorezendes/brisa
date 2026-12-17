@@ -22,6 +22,7 @@ import {
   comissaoTotal,
   comissaoPorEmpreendimento,
 } from "@/lib/dominio/comissao";
+import { carregarRegras } from "@/lib/comissoes/regras";
 import {
   RE_MES,
   RE_DATA,
@@ -118,17 +119,17 @@ export async function gerarDevidosDoMes(formData: FormData): Promise<void> {
   if (!RE_MES.test(mes)) voltar(mes, { erro: "Mês inválido." });
   await exigirMesAberto(mes);
 
-  const taxaBps = await taxaComissaoParaMes(mes);
   let resultado: { criados: number; bloqueados: number };
   try {
     resultado = await prisma.$transaction(async (tx) => {
       if (await tx.fechamentoMensal.findUnique({ where: { mesLancamento: mes } })) {
         throw new ErroProtecaoUnificacao("O mês foi fechado. Reabra-o antes de gerar cobranças.");
       }
-      const [contratos, existentes, protecao] = await Promise.all([
+      const [contratos, existentes, protecao, regras] = await Promise.all([
         tx.contrato.findMany({ where: { status: "ativo", ...await filtroGovernanca(tx, "CONTRATO") }, include: { unidade: true } }),
         tx.recebimento.findMany({ where: { OR: [{ mesLancamento: mes }, { competencia: mes }] }, select: { contratoId: true } }),
         carregarProtecaoFinanceira(tx),
+        carregarRegras(tx),
       ]);
       const jaLancados = new Set(existentes.map((registro) => registro.contratoId));
       const candidatos = contratos.filter(c => c.valorBase + c.iptu + c.condominio > 0 && !jaLancados.has(c.id));
@@ -136,7 +137,7 @@ export async function gerarDevidosDoMes(formData: FormData): Promise<void> {
       const novos = liberados.map(c => ({
         contratoId: c.id, empreendimentoId: c.unidade.empreendimentoId,
         mesLancamento: mes, competencia: mes, valor: c.valorBase, iptu: c.iptu,
-        cond: c.condominio, recebido: null, taxaComissaoBps: taxaBps,
+        cond: c.condominio, recebido: null, taxaComissaoBps: regras.resolver(c.unidade.empreendimentoId, mes).taxaBps,
       }));
       if (novos.length > 0) await tx.recebimento.createMany({ data: novos });
       return { criados: novos.length, bloqueados: candidatos.length - liberados.length };
@@ -293,7 +294,6 @@ export async function criarLancamentoAvulso(formData: FormData): Promise<void> {
     voltar(mes, { erro: "Data de pagamento inválida." });
   }
 
-  const taxaComissaoBps = await taxaComissaoParaMes(mes);
   const erro = await prisma.$transaction(async (tx) => {
     if (!await recursoEstaAtivo(tx, "CONTRATO", contratoId)) {
       return "Contrato excluído. Restaure-o antes de criar lançamentos.";
@@ -305,6 +305,7 @@ export async function criarLancamentoAvulso(formData: FormData): Promise<void> {
       include: { unidade: true },
     });
     if (!contrato) return "Selecione o contrato do lançamento.";
+    const taxaComissaoBps = await taxaComissaoParaMes(mes, contrato.unidade.empreendimentoId, tx);
 
     // Campos em branco herdam os valores do contrato (digite 0 para zerar).
     const valor = parseBRL(campo(formData, "valor")) ?? contrato.valorBase;

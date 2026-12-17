@@ -2,7 +2,7 @@ import Link from "next/link";
 import { acessoAtual } from "@/lib/acesso/servidor";
 import { navegacaoAcesso, pode, podeVerContabilidade } from "@/lib/acesso/politica";
 import { destinoDisponivel } from "@/lib/interface/atalhos-operacao";
-import { normalizar } from "@/lib/dominio/normalizacao";
+import { formatarCompetencia, normalizar } from "@/lib/dominio/normalizacao";
 import { consultarCarteira } from "@/lib/acesso/carteira";
 import { consultarResumoRateios } from "@/lib/consultas/rateios";
 import { prisma } from "@/lib/db";
@@ -51,7 +51,6 @@ export default async function CarteiraPage({ searchParams }: { searchParams: Pro
         {acesso.perfil === "CONTABILIDADE" && podeVerContabilidade(acesso) &&
           <Link className={btnPrimario} prefetch={false} href={`/contabilidade?mes=${mes}`}>Abrir Contabilidade</Link>}
         {podeAbrir && <Link className={btnSecundario} prefetch={false} href={porMes ? `/financeiro?mes=${mes}` : destino}>Abrir {porMes ? "Financeiro" : aba === "contratos" ? "Contratos" : "Cadastros"}</Link>}
-        {aba === "financeiro" && pode(acesso, "relatorios.exportar") && <a className={btnSecundario} href={`/carteira/exportar?mes=${mes}`}>Exportar financeiro do mês inteiro</a>}
       </>} />
     <nav className="mb-5 flex flex-wrap gap-2" aria-label="Seções da carteira">{abas.map(a => <Link key={a.id} prefetch={false} className={`rounded-lg border px-4 py-2 text-sm font-semibold ${aba === a.id ? "border-oliva bg-oliva text-white" : "border-contorno bg-white"}`} href={url(a.id)} aria-current={aba === a.id ? "page" : undefined}>{a.nome}</Link>)}</nav>
     <form key={`${aba}:${mes}:${busca}`} className="mb-5 flex flex-wrap items-end gap-3" action="/carteira">
@@ -63,7 +62,20 @@ export default async function CarteiraPage({ searchParams }: { searchParams: Pro
     </form>
     {aba === "custos" ? <Card className="mb-4 p-4"><p className="text-xs text-tinta-suave">Custo apropriado à sua carteira nesta seleção</p><p className="mt-1 text-2xl font-bold"><Sigilo><Dinheiro centavos={custos.reduce((s, c) => s + c.valor, 0)} /></Sigilo></p><p className="mt-2 text-xs leading-relaxed text-tinta-suave">Somente sua parcela das notas conferidas, por competência. Não inclui a nota integral, anexos, pagamentos globais ou custos de outras carteiras. Não some este valor aos títulos ou ao caixa.</p></Card> : null}
     {aba === "custos" ? <Card className="overflow-hidden"><div className="border-b border-contorno p-4 text-sm font-semibold">Custos rateados · {total} resultado(s)</div>{total ? <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Custos rateados da carteira autorizada" tabIndex={0}><table className="tabela"><thead><tr><th>Empreendimento autorizado</th><th>Competência</th><th>Parcelas</th><th>Custo da sua carteira</th></tr></thead><tbody>{trecho(custos).map(c => <tr key={`${c.empreendimentoId}:${c.competencia}`}><td>{c.empreendimento}</td><td>{c.competencia}</td><td>{c.parcelas}</td><td><Sigilo><Dinheiro centavos={c.valor} /></Sigilo></td></tr>)}</tbody></table></div> : <p className="p-6 text-sm text-tinta-suave">Nenhum custo rateado conferido e autorizado nesta competência.</p>}<div className="flex items-center justify-between gap-3 border-t border-contorno p-4 text-sm">{pagina > 1 ? <Link className={btnSecundario} href={url(aba, pagina - 1)}>Anterior</Link> : <span />}<span>Página {pagina} de {paginas}</span>{pagina < paginas ? <Link className={btnSecundario} href={url(aba, pagina + 1)}>Próxima</Link> : <span />}</div></Card> : <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-contorno p-4"><h2 className="font-semibold">{abas.find(a => a.id === aba)?.nome ?? "Acesso pendente"}</h2><span className="text-xs text-tinta-suave">{total} registro(s) autorizado(s)</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-contorno p-4">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="font-semibold">{abas.find(a => a.id === aba)?.nome ?? "Acesso pendente"}</h2>
+          <span className="text-xs text-tinta-suave">{total} registro(s) autorizado(s)</span>
+        </div>
+        {aba === "financeiro" && pode(acesso, "relatorios.exportar") && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Exportar financeiro do mês inteiro">
+            <span className="text-xs text-tinta-suave">Exportar {formatarCompetencia(mes)} inteiro{busca ? " (sem a busca)" : ""}</span>
+            <a className={btnSecundario} href={`/carteira/exportar?mes=${mes}&formato=pdf`}>PDF</a>
+            <a className={btnSecundario} href={`/carteira/exportar?mes=${mes}&formato=xlsx`}>Excel</a>
+            <a className={btnSecundario} href={`/carteira/exportar?mes=${mes}`}>CSV</a>
+          </div>
+        )}
+      </div>
       {total === 0 ? <div className="p-8 text-sm text-tinta-suave">{busca ? "Nenhum resultado para esta busca. Tente outro nome ou limpe a busca." : "Nenhum registro disponível nesta seção. Se faltar algum dado, confira seu acesso com o administrador."}</div> : <div className="tabela-scroll overflow-x-auto" role="region" aria-label="Registros da carteira autorizada" tabIndex={0}><table className="tabela">
         {aba === "financeiro" ? <><thead><tr><th>Origem</th><th>Natureza</th><th>Imóvel / cliente</th><th>Vencimento</th><th>Devido</th><th>Pago</th><th>Em aberto</th></tr></thead><tbody>{trecho(titulos).map(t => <tr key={t.id}><td>{t.origem}</td><td>{t.natureza === "PAGAR" ? "A pagar" : "A receber"}</td><td>{t.imovel}<div className="text-xs text-tinta-suave">{t.cliente}</div></td><td>{t.vencimento ?? "Não informado"}</td><td><Sigilo><Dinheiro centavos={t.devido} /></Sigilo></td><td><Sigilo><Dinheiro centavos={t.pago} /></Sigilo></td><td><Sigilo><Dinheiro centavos={t.aberto} /></Sigilo></td></tr>)}</tbody></> : aba === "contratos" ? <><thead><tr><th>Imóvel</th><th>Cliente</th><th>Situação</th><th>Início</th><th>Fim</th><th>Origem</th></tr></thead><tbody>{trecho(contratos).map(c => <tr key={c.id}><td>{c.imovel}</td><td>{c.cliente}</td><td>{c.situacao}</td><td>{c.inicio ?? "—"}</td><td>{c.fim ?? "—"}</td><td>{c.origem}</td></tr>)}</tbody></> : <><thead><tr><th>Nome</th><th>{aba === "clientes" ? "Categoria" : "Empreendimento"}</th><th>Origem</th>{aba === "clientes" && pode(acesso, "cadastros.sensiveis") ? <><th>Documento</th><th>Contato</th></> : null}</tr></thead><tbody>{trecho(itens).map(i => <tr key={i.id}><td>{i.nome}</td><td>{i.grupo}</td><td>{i.origem}</td>{aba === "clientes" && pode(acesso, "cadastros.sensiveis") ? <><td>{i.documento ?? "—"}</td><td>{i.contato ?? "—"}</td></> : null}</tr>)}</tbody></>}
       </table></div>}

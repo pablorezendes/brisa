@@ -69,6 +69,11 @@ describe("ajuda e relatórios levam a tarefas disponíveis", () => {
     await expect(Inadimplencia(periodo)).rejects.toThrow("/relatorios?indisponivel=1&mes=2026-12");
     usarPerfil("FINANCEIRO", { permissoesNegadas: '["painel.ver"]' });
     await expect(Resultado(periodo)).rejects.toThrow("/relatorios?indisponivel=1&mes=2026-12");
+    const semPainel = renderToStaticMarkup(await Relatorios(periodo));
+    expect(semPainel).not.toContain('href="/executivo');
+    expect(semPainel).toContain("Resultado mensal de temporada");
+    expect(semPainel).not.toContain("Baixar Resultado mensal de temporada");
+    usarPerfil("FINANCEIRO",{permissoesNegadas:'["painel.ver","temporada.ver"]'});
     expect(renderToStaticMarkup(await Relatorios(periodo))).toContain("não tem relatórios disponíveis");
   });
 

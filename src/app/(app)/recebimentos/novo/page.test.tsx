@@ -8,7 +8,7 @@ vi.mock("@/lib/acesso/servidor", () => ({
   exigirPaginaAcesso: mocks.pagina, exigirPermissaoAcesso: mocks.permissao,
 }));
 vi.mock("@/lib/autorizacao", () => ({ exigirPermissaoFinanceira: mocks.financeiro }));
-vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/lib/db", () => ({ prisma: { empreendimento: { findMany: async () => [] }, recursoGovernado: { findMany: async () => [] } } }));
 vi.mock("@/lib/consultas/contratos-para-recebimento", () => ({ listarContratosParaRecebimento: mocks.contratos }));
 vi.mock("./actions", () => ({ salvarRecebimentoManual: vi.fn() }));
 vi.mock("@/components/formulario-lancamento-manual", () => ({ FormularioLancamentoManual: ({ children }: { children: React.ReactNode }) => <form>{children}</form> }));

@@ -13,11 +13,12 @@ vi.mock("@/lib/acesso/servidor", () => ({
   exigirPermissaoAcesso: async () => ({ perfil: "ADMINISTRADOR", usuarioId: "teste" }),
 }));
 vi.mock("@/lib/autorizacao", () => ({ exigirPermissaoFinanceira: async () => undefined }));
-vi.mock("@/lib/consultas/locacao", () => ({ RE_MES: /^\d{4}-(0[1-9]|1[0-2])$/, taxaComissaoParaMes: async () => 1000 }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("REDIRECT"); } }));
 
 import { registrarBaixaRecebimentoManual, registrarBaixaRecebimentoWidesys, salvarRecebimentoManual } from "./actions";
+import { consultarComissoes } from "@/lib/comissoes/consulta";
 
 let banco: PrismaClient;
 let pasta: string;
@@ -159,6 +160,60 @@ async function contratoWidesys() {
 }
 
 describe("nova cobrança vinculada ao contrato importado", () => {
+  it("aplica a taxa da criação e apura uma vez por título, mesmo com várias baixas e troca de taxa", async () => {
+    const contrato = await contratoWidesys();
+    const empreendimento = await banco.empreendimento.create({ data: { nome: "Aluguel teste" } });
+    const regra = await banco.regraComissao.create({ data: {
+      empreendimentoId: empreendimento.id, vigencia: "2027-01", taxaBps: 850, usuarioId: "teste",
+    } });
+    const id = randomUUID();
+    const dados = formulario({ contratoId: "WIDESYS:" + contrato.id, descricao: "Aluguel", vencimento: "2027-02-10", valor: "1200,00",
+      aluguel: "sim", iptu: "50", cond: "150", modoPagamento: "PARCIAL", recebido: "100,00", dataPagamento: "2027-02-05", via: "PIX" });
+    await expect(salvarRecebimentoManual(id, {}, dados)).resolves.toHaveProperty("erro");
+    dados.set("empreendimentoId", empreendimento.id);
+    dados.set("cond", "1150");
+    await expect(salvarRecebimentoManual(id, {}, dados)).resolves.toHaveProperty("erro");
+    dados.set("cond", "150");
+    const caixaAntes = await banco.lancamentoCaixa.count();
+    await expect(salvarRecebimentoManual(id, {}, dados)).rejects.toThrow("REDIRECT");
+    await expect(salvarRecebimentoManual(id, {}, dados)).resolves.toHaveProperty("erro");
+    const apurar = () => consultarComissoes(banco, "2027-02-01", "2027-02-28");
+    expect(await apurar()).toMatchObject({ linhas: [], semBase: 1 });
+    await banco.regraComissao.updateMany({ where: { empreendimentoId: regra.empreendimentoId }, data: { taxaBps: 0 } });
+    const baixa = (valor: string) => registrarBaixaRecebimentoManual(id, randomUUID(), "/recebimentos", {},
+      formulario({ valor, dataPagamento: "2027-02-10", via: "PIX" }));
+    await expect(baixa("500,00")).rejects.toThrow("REDIRECT");
+    expect((await apurar()).linhas).toMatchObject([{ empreendimento: empreendimento.nome, base: 40000, comissao: 3400, quantidade: 1 }]);
+    await expect(baixa("600,00")).rejects.toThrow("REDIRECT");
+    expect(await apurar()).toMatchObject({ linhas: [{ recebido: 120000, base: 100000, comissao: 8500, quantidade: 1 }], semBase: 0 });
+    expect(await banco.lancamentoCaixa.count()).toBe(caixaAntes + 3);
+    expect(await banco.aluguelContratoLegado.count({ where: { contaId: id } })).toBe(1);
+    await banco.recursoGovernado.create({ data: { tipo: "TITULO", origemId: "BRISA:RECEBER:" + id, status: "EXCLUIDO", motivo: "Teste", autorId: "teste" } });
+    expect(await apurar()).toEqual({ linhas: [], semBase: 0 });
+  });
+
+  it("usa a taxa própria no aluguel nativo, ignora planilhas e não estima a base do título importado", async () => {
+    const { unidade } = await banco.contrato.findUniqueOrThrow({ where: { id: contratoId }, include: { unidade: true } });
+    await banco.regraComissao.create({ data: {
+      empreendimentoId: unidade.empreendimentoId, vigencia: "2027-05", taxaBps: 600, usuarioId: "teste",
+    } });
+    const id = randomUUID();
+    await expect(salvarRecebimentoManual(id, {}, formulario({ contratoId, valor: "700", modoPagamento: "TOTAL", via: "PIX",
+      dataPagamento: "2027-05-10", vencimento: "2027-05-10", descricao: "Aluguel", aluguel: "sim", cond: "50" }))).rejects.toThrow("REDIRECT");
+    expect(await banco.recebimento.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      valor: 65000, cond: 5000, recebido: 70000, taxaComissaoBps: 600,
+    });
+    await banco.recebimento.create({ data: {
+      contratoId, empreendimentoId: unidade.empreendimentoId, mesLancamento: "2027-05", competencia: "2027-05",
+      valor: 15000, recebido: 15000, taxaComissaoBps: 500, criadoManualBrisa: false,
+    } });
+    const titulo = await tituloWidesys();
+    await banco.tituloFinanceiroLegado.update({ where: { id: titulo.id }, data: { competencia: "2027-05", vencimento: "2027-05-10" } });
+    expect(await consultarComissoes(banco, "2027-05-01", "2027-05-31")).toMatchObject({
+      linhas: [{ recebido: 70000, base: 65000, comissao: 3900, quantidade: 1 }], semBase: 1,
+    });
+  });
+
   it("cria só a conta no Brisa e recusa reenvio ou mesma cobrança com outro ID", async () => {
     const contrato = await contratoWidesys();
     const id = randomUUID();

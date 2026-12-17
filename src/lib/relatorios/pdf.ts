@@ -8,6 +8,8 @@ const [altura, largura] = PageSizes.A4;
 const margem = 25, area = largura - 2*margem;
 const numero = new Intl.NumberFormat("pt-BR", { minimumFractionDigits:2, maximumFractionDigits:2 });
 const dinheiro = (n: number|null) => n === null ? "—" : numero.format(n / 100);
+const formatar = (n:number, tipo?:string, resumo=false) => tipo==="numero" || tipo==="texto"
+  ? n.toLocaleString("pt-BR") : tipo==="percentual" ? numero.format(n)+"%" : (resumo?"R$ ":"")+dinheiro(n);
 
 function quebrar(texto: string, fonte: PDFFont, tamanho: number, max: number) {
   const linhas: string[] = [];
@@ -44,7 +46,7 @@ export async function gerarPdf(rel: Relatorio, logo: Uint8Array) {
   let x = margem;
   const colunas = rel.colunas.map(c => {
     const w = area*c.largura/total;
-    const coluna = { ...c, w, x, numero: c.tipo === "dinheiro" || c.tipo === "saldo" };
+    const coluna = { ...c, w, x, numero: c.tipo !== "texto" && c.tipo !== "data" };
     x += w;
     return coluna;
   });
@@ -63,8 +65,8 @@ export async function gerarPdf(rel: Relatorio, logo: Uint8Array) {
       const inicio = margem+i*larguraBloco;
       const ultimo = i === rel.resumo.length-1;
       fundo(inicio,y,larguraBloco-1,41,ultimo ? verde : rgb(.93,.96,.95));
-      texto(r.rotulo.toUpperCase(),inicio+10,y+13,7.4,negrito,ultimo ? branco : suave);
-      texto(r.valor == null ? "—" : "R$ " + dinheiro(r.valor),inicio+10,y+31,12.3,negrito,
+      texto(limpar(r.rotulo.toUpperCase()),inicio+10,y+13,7.4,negrito,ultimo ? branco : suave,false,larguraBloco-18);
+      texto(r.valor == null ? "—" : formatar(r.valor,r.tipo,true),inicio+10,y+31,12.3,negrito,
         ultimo ? branco : r.valor !== null && r.valor < 0 ? vermelho : tinta,false,larguraBloco-18);
     });
     y += 49;
@@ -72,8 +74,8 @@ export async function gerarPdf(rel: Relatorio, logo: Uint8Array) {
   function cabecalho() {
     pg = doc.addPage([largura, altura]);
     fundo(0,0,largura,4,verde);
-    texto("BRISA AZUL    /    FINANCEIRO",margem,24,8.2,negrito,verde);
-    texto(rel.titulo,margem,46,19,negrito);
+    texto("BRISA AZUL    /    "+limpar(rel.secao??"Financeiro").toUpperCase(),margem,24,8.2,negrito,verde);
+    texto(limpar(rel.titulo),margem,46,19,negrito,tinta,false,area-178);
     texto("FORNECEDOR",largura-margem-106,34,7,negrito,suave,true);
     pg.drawImage(marca,{x:largura-margem-98, y:altura-43, width:98, height:98*marca.height/marca.width});
     y = 62;
@@ -81,7 +83,7 @@ export async function gerarPdf(rel: Relatorio, logo: Uint8Array) {
       texto(linha,margem,y,9.4,negrito,verde);
       y += 12;
     }
-    texto(rel.linhas.length.toLocaleString("pt-BR") + " registros  ·  Valores em R$",largura-margem,62,8.2,normal,suave,true);
+    texto(rel.linhas.length.toLocaleString("pt-BR") + " registros" + (colunas.some(c=>c.tipo==="dinheiro"||c.tipo==="saldo")?"  ·  Valores em R$":""),largura-margem,62,8.2,normal,suave,true);
     for (const linha of quebrar(limpar(rel.filtros),normal,8.4,area)) {
       texto(linha,margem,y,8.4,normal,suave);
       y += 11;
@@ -97,7 +99,7 @@ export async function gerarPdf(rel: Relatorio, logo: Uint8Array) {
   for (const [i,linha] of rel.linhas.entries()) {
     const celulas = colunas.map((c,j) => {
       const v = linha.celulas[j];
-      if (typeof v === "number") return [dinheiro(v)];
+      if (typeof v === "number") return [formatar(v,c.tipo)];
       if (!v) return ["—"];
       if (c.tipo === "data") return [v.length === 7 ? v.slice(5) + "/" + v.slice(0,4) : formatarDataCurta(v)];
       return quebrar(limpar(v),normal,8.2,c.w-10);
@@ -131,7 +133,7 @@ export async function gerarPdf(rel: Relatorio, logo: Uint8Array) {
   for (const [i,pagina] of paginas.entries()) {
     pg = pagina;
     fundo(margem,altura-34,area,.6,borda);
-    texto("Brisa Azul   /   " + rel.titulo + "    ·    Uso interno",margem,altura-18,8.1,negrito,suave);
+    texto("Brisa Azul   /   " + limpar(rel.titulo) + "    ·    Uso interno",margem,altura-18,8.1,negrito,suave,false,area/2-115);
     texto("Emitido em " + rel.emitidoEm + " (Brasília)    ·    tescod.com",largura/2-96,altura-18,8.1,normal,suave);
     texto("Página " + (i+1) + " de " + paginas.length,largura-margem,altura-18,8.1,negrito,verde,true);
   }

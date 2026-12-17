@@ -5,6 +5,7 @@
  * Valores em centavos (Int); meses "YYYY-MM"; datas "YYYY-MM-DD".
  */
 import { prisma } from "@/lib/db";
+import { carregarRegras } from "@/lib/comissoes/regras";
 import type { Prisma } from "@prisma/client";
 import { filtroRecebimentosUnificados } from "./filtro-unificacao-nativa";
 import { filtroGovernanca, recursoEstaAtivo } from "../governanca/filtros";
@@ -137,20 +138,9 @@ export async function fechamentoDoMes(mes: string) {
   return prisma.fechamentoMensal.findUnique({ where: { mesLancamento: mes } });
 }
 
-/**
- * Taxa de comissão (bps) vigente para um mês: parâmetro com vigência exata,
- * senão o de vigência mais recente anterior, senão 1000 (10%).
- */
-export async function taxaComissaoParaMes(mes: string): Promise<number> {
-  const exata = await prisma.parametroComissao.findUnique({
-    where: { vigencia: mes },
-  });
-  if (exata) return exata.taxaBps;
-  const anterior = await prisma.parametroComissao.findFirst({
-    where: { vigencia: { lt: mes } },
-    orderBy: { vigencia: "desc" },
-  });
-  return anterior?.taxaBps ?? 1000;
+/** A regra e o empreendimento são lidos na mesma transação de criação do título. */
+export async function taxaComissaoParaMes(mes: string, empreendimentoId: string, tx: Prisma.TransactionClient) {
+  return (await carregarRegras(tx)).resolver(empreendimentoId, mes).taxaBps;
 }
 
 // ---------- contratos ----------

@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { montarPolitica } from "../acesso/politica";
 import { criarSchemaSinteticoDespesas } from "../despesas/testes-banco";
 import { movimentosParaConciliar, type MovimentoOfx } from "./movimentos";
-import { contaConciliada, consultarOfx, decidirOfx, importarOfx, podeConciliarOfx } from "./servico";
+import { contaConciliada, consultarOfx, decidirOfx, importarOfx, podeConciliarOfx, relatarOfx } from "./servico";
 
 vi.mock("server-only", () => ({}));
 vi.mock("./movimentos", async original => ({
@@ -86,6 +86,13 @@ describe("importação e conciliação OFX em SQLite", () => {
     expect(await db.ofxExtrato.count()).toBe(3);
     expect(await db.ofxLinha.count()).toBe(4);
     expect(await db.ofxItem.count()).toBe(5);
+    const relatorio = await relatarOfx(db,admin,"2026-12-17","2026-12-18");
+    expect(relatorio).toHaveLength(4);
+    expect(relatorio.reduce((s,l)=>s+l.valor,0)).toBe(4261-3*12345);
+    const limitado = await relatarOfx(db,financeiro,"2026-12-17","2026-12-17");
+    expect(limitado).toHaveLength(2);
+    expect(JSON.stringify(limitado)).not.toContain("Texto bancario reservado");
+    await expect(relatarOfx(db,politica("FINANCEIRO",["caixa.ver"]),"2026-12-17","2026-12-18")).rejects.toThrow("autorização");
     expect(await db.ofxEvento.count()).toBe(0);
   });
 
@@ -123,6 +130,9 @@ describe("importação e conciliação OFX em SQLite", () => {
     const ligada = atualizado.linhas.find(l => l.id === primeira.linhaId)!;
     expect(ligada).toMatchObject({ estado: "conciliado", versao: 1 });
     expect(atualizado.linhas.filter(l => l.estado === "semPar")).toHaveLength(2);
+    const unicas = await relatarOfx(db,admin,"2026-12-01","2026-12-31");
+    expect(unicas.filter(l=>l.estado==="conciliado")).toHaveLength(1);
+    expect(unicas.filter(l=>l.estado==="semPar")).toHaveLength(2);
     expect(atualizado.semVinculo).toHaveLength(0);
     await decidirOfx(db, admin, { ...primeira, extratoId: sobreposto.id, acao: "DESFAZER", versao: ligada.versao });
     expect((await consultarOfx(db, admin, id)).semVinculo).toEqual([movimento]);

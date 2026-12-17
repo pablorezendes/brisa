@@ -21,11 +21,15 @@ function faixa(aba: ExcelJS.Worksheet, linha: number, de: number, ate: number, v
 }
 
 function topo(aba: ExcelJS.Worksheet, rel: Relatorio, logo: Uint8Array, largura: number) {
+  // O Excel não recalcula a altura de faixas mescladas ao abrir o arquivo.
+  const espaco = (de: number, ate: number) => Array.from({ length: ate - de + 1 },
+    (_,i) => aba.getColumn(de + i).width ?? 14).reduce((a,b) => a+b, 0);
+  const caracteres = Math.max(30, Math.floor(espaco(1,largura)*.8)-4);
   const titulo = faixa(aba, 1, 1, largura - 2, `Brisa Azul   /   ${rel.titulo}`);
   titulo.font = fonte(BRANCO, true, 16);
   titulo.fill = fundo(FUNDO_MARCA);
   faixa(aba, 1, largura - 1, largura, null).fill = fundo(FUNDO_MARCA);
-  aba.getRow(1).height = 44;
+  aba.getRow(1).height = Math.max(44, 8 + 23 * Math.ceil((rel.titulo.length + 16) / Math.max(20,espaco(1,largura-2)*.51)));
   const marca = aba.workbook.addImage({ base64: Buffer.from(logo).toString("base64"), extension: "png" });
   aba.addImage(marca, {
     // Duas âncoras mantêm editAs no elemento correto ao abrir em outros leitores.
@@ -36,31 +40,33 @@ function topo(aba: ExcelJS.Worksheet, rel: Relatorio, logo: Uint8Array, largura:
   const contexto = [rel.periodo, rel.filtros].filter(Boolean).join("   •   ");
   const filtros = faixa(aba, 2, 1, largura, contexto);
   filtros.font = fonte(PETROLEO, true, 11);
-  aba.getRow(2).height = Math.min(409, 23 + 15 * Math.floor(contexto.length / 130));
+  aba.getRow(2).height = Math.min(409, 23 + 15 * Math.floor(contexto.length / caracteres));
   const original = faixa(aba, 3, 1, largura,
     `Resumo antes dos filtros do Excel   •   ${rel.linhas.length} registros   •   Emitido em ${rel.emitidoEm}   •   Fornecedor Tescod   |   tescod.com`);
   original.font = fonte("FF47646A");
-  aba.getRow(3).height = 21;
-  rel.resumo.forEach(({ rotulo, valor }, i) => {
+  aba.getRow(3).height = 21 + 15*Math.floor(original.text.length/caracteres);
+  aba.getRow(4).height = 21;
+  rel.resumo.forEach(({ rotulo, valor, tipo }, i) => {
     const de = Math.floor(i * largura / rel.resumo.length) + 1;
     const ate = Math.floor((i + 1) * largura / rel.resumo.length);
     const nome = faixa(aba, 4, de, ate, rotulo);
+    aba.getRow(4).height = Math.max(aba.getRow(4).height, 21 + 15 * Math.floor(rotulo.length / Math.max(8,espaco(de,ate)*.77-4)));
     nome.font = fonte(VERDE, true);
     nome.fill = fundo(CLARO);
-    const total = faixa(aba, 5, de, ate, valor === null ? "Indisponível" : valor / 100);
-    total.numFmt = MOEDA;
+    const total = faixa(aba, 5, de, ate, valor === null ? "Indisponível" : tipo==="numero"?valor:valor / 100);
+    total.numFmt = tipo==="numero"?"#,##0":tipo==="percentual"?"0.00%":MOEDA;
     total.font = fonte(PETROLEO, true, 13);
+    total.alignment = { vertical:"middle", horizontal:"left", shrinkToFit:true, indent:1 };
     total.fill = fundo(CLARO);
   });
-  aba.getRow(4).height = 21;
   aba.getRow(5).height = 28;
 }
 
 // A competência tem valor de data, permitindo ordenar meses inclusive entre anos.
 function preencher(celula: ExcelJS.Cell, tipo: Relatorio["colunas"][number]["tipo"], valor: string | number | null) {
-  if (tipo === "dinheiro" || tipo === "saldo") {
-    celula.value = typeof valor === "number" ? valor / 100 : null;
-    celula.numFmt = MOEDA;
+  if (tipo === "dinheiro" || tipo === "saldo" || tipo==="percentual" || tipo==="numero") {
+    celula.value = typeof valor === "number" ? (tipo==="numero"?valor:valor / 100) : null;
+    celula.numFmt = tipo==="numero"?"#,##0":tipo==="percentual"?"0.00%":MOEDA;
     celula.alignment = { vertical: "middle", horizontal: "right", indent: 1 };
   } else if (tipo === "data" && typeof valor === "string") {
     const mes = valor.length === 7;
@@ -108,10 +114,13 @@ export async function gerarExcel(rel: Relatorio, logo: Uint8Array): Promise<Uint
   topo(aba, rel, logo, largura);
   aba.getRow(CABECALHO).height = 26;
   aba.getRow(6).height = 25;
-  const primeiroValor = colunas.findIndex(c => c.tipo === "dinheiro");
+  const primeiroValor = colunas.findIndex(c => c.tipo === "dinheiro" && c.subtotal !== false);
   const avisoSaldo = colunas.some(c => c.tipo === "saldo") ? "   •   O saldo segue a ordem original dos lançamentos." : "";
-  const parcial = faixa(aba, 6, 1, Math.max(1, primeiroValor), `Subtotal das linhas visíveis${avisoSaldo}`);
-  parcial.font = fonte(VERDE, true, 11);
+  if (primeiroValor !== 0) {
+    const parcial = faixa(aba, 6, 1, primeiroValor<0?largura:primeiroValor, primeiroValor<0?
+      "Use os filtros na linha abaixo para consultar os registros." : `Subtotal das linhas visíveis${avisoSaldo}`);
+    parcial.font = fonte(VERDE, true, 11);
+  }
   let auxiliar = largura;
   colunas.forEach((coluna, indice) => {
     const j = indice + 1;
@@ -120,7 +129,7 @@ export async function gerarExcel(rel: Relatorio, logo: Uint8Array): Promise<Uint
     titulo.fill = fundo(VERDE);
     titulo.font = fonte(BRANCO, true);
     titulo.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
-    if (coluna.tipo !== "dinheiro") return;
+    if (coluna.tipo !== "dinheiro" || coluna.subtotal === false) return;
     // Campos fora dos totais continuam visíveis, numéricos e filtráveis. As colunas
     // auxiliares só existem quando o arquivo contém linhas nessa situação.
     const base = mostrarInclusao ? ++auxiliar : j;

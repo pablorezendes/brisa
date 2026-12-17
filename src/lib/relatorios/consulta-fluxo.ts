@@ -89,7 +89,7 @@ export async function consultarFluxo(janela: JanelaFluxo) {
   return {
     ...fluxo, janela, conta: escolhida.nome, aviso,
     contas: Array.from(contas.values()).map(({id, nome}) => ({ id, nome })),
-    linhas: fluxo.linhas.map(m => ({ ...m, conta: contas.get(m.conta)!.nome })),
+    linhas: fluxo.linhas.map(m => ({ ...m, contaChave: m.conta, conta: contas.get(m.conta)!.nome })),
   };
 }
 export type FluxoConsultado = NonNullable<Awaited<ReturnType<typeof consultarFluxo>>>;

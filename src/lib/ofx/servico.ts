@@ -117,6 +117,34 @@ async function preparar(tx: Prisma.TransactionClient, p: PoliticaAcesso, contaId
   };
 }
 
+/** Lê a transação bancária uma vez mesmo que apareça em extratos sobrepostos. */
+export async function relatarOfx(db: PrismaClient, p: PoliticaAcesso, de: string, ate: string) {
+  autorizar(p);
+  return db.$transaction(async tx => {
+    const registros = await tx.ofxLinha.findMany({
+      where: {data:{gte:de,lte:ate}}, orderBy:[{data:"asc"},{id:"asc"}],
+      include:{itens:{select:{extrato:{select:{conta:{select:contaSelect},contaHash:true}}}}},
+    });
+    const contextos = new Map<string, Awaited<ReturnType<typeof preparar>>>();
+    const linhas = [];
+    for (const l of registros) {
+      const conta = l.itens[0]?.extrato.conta;
+      if (!conta || !l.itens.every(({extrato:e}) => e.conta.id === conta.id && e.contaHash === identidadeConta(conta))) {
+        throw new ErroOfx("Confira a identificação da conta vinculada ao extrato.");
+      }
+      let contexto = contextos.get(conta.id);
+      if (!contexto) {
+        contexto = await preparar(tx,p,conta.id);
+        contextos.set(conta.id, contexto);
+      }
+      const linha = contexto.avaliar(l);
+      if (linha) linhas.push({conta:conta.apelido, data:l.data, valor:l.valor, descricao:linha.descricao,
+        estado:linha.estado, vinculado:linha.vinculado ?? null});
+    }
+    return linhas;
+  }, prazo);
+}
+
 export async function consultarOfx(db: PrismaClient, p: PoliticaAcesso, extratoId?: string) {
   autorizar(p);
   const [contas, extratos] = await Promise.all([

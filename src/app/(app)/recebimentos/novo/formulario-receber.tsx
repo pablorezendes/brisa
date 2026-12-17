@@ -4,13 +4,16 @@ import { useState } from "react";
 import { campoConta, DadosConta, FormularioNovaConta, type AcaoNovaConta } from "@/components/formulario-nova-conta";
 import { normalizar } from "@/lib/dominio/normalizacao";
 
-export function FormularioReceber({ acao, cancelar, contratos, hoje, permiteReceber }: {
+export function FormularioReceber({ acao, cancelar, contratos, empreendimentos, hoje, permiteReceber }: {
   acao: AcaoNovaConta; cancelar: string; contratos: { valor: string; rotulo: string }[];
+  empreendimentos: { id: string; nome: string }[];
   hoje: string; permiteReceber: boolean;
 }) {
   const [valor, setValor] = useState("");
   const [filtro, setFiltro] = useState("");
   const [contratoId, setContratoId] = useState("");
+  const [aluguel, setAluguel] = useState(false);
+  const importado = contratoId.startsWith("WIDESYS:");
   const busca = normalizar(filtro);
   const disponiveis = busca ? contratos.filter(c => normalizar(c.rotulo).includes(busca)) : contratos;
 
@@ -25,7 +28,7 @@ export function FormularioReceber({ acao, cancelar, contratos, hoje, permiteRece
         </label>
       )}
       <label className="min-w-0 text-sm font-semibold sm:col-span-2">Contrato
-        <select className={campoConta} name="contratoId" required value={contratoId} onChange={e => setContratoId(e.target.value)}>
+        <select className={campoConta} name="contratoId" required value={contratoId} onChange={e => { setContratoId(e.target.value); setAluguel(false); }}>
           <option value="" disabled>Selecione o contrato</option>
           {disponiveis.map(contrato => <option key={contrato.valor} value={contrato.valor}>{contrato.rotulo}</option>)}
         </select>
@@ -35,6 +38,23 @@ export function FormularioReceber({ acao, cancelar, contratos, hoje, permiteRece
         </span>}
       </label>
       <DadosConta tipo="RECEBER" hoje={hoje} valor={valor} aoAlterar={setValor} />
+      {contratoId && <fieldset className="rounded-xl border border-contorno p-4 sm:col-span-2">
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" name="aluguel" value="sim" checked={aluguel} onChange={e => setAluguel(e.target.checked)} />
+          {importado ? "Esta cobrança inclui aluguel" : "Informar IPTU ou condomínio do aluguel"}
+        </label>
+        {aluguel && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {importado && <label className="text-sm font-semibold sm:col-span-2">Empreendimento do aluguel
+            <select required className={campoConta} name="empreendimentoId" defaultValue="">
+              <option disabled value="">Selecione o empreendimento</option>
+              {empreendimentos.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+            </select>
+          </label>}
+          <p className="text-xs text-tinta-suave sm:col-span-2">Informe apenas os repasses já incluídos no valor total. Deixe em branco se não houver.</p>
+          <label className="text-sm font-semibold">IPTU (R$)<input className={campoConta} name="iptu" inputMode="decimal" placeholder="0,00" /></label>
+          <label className="text-sm font-semibold">Condomínio (R$)<input className={campoConta} name="cond" inputMode="decimal" placeholder="0,00" /></label>
+        </div>}
+      </fieldset>}
     </div>
   </FormularioNovaConta>;
 }

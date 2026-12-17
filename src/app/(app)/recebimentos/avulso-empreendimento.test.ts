@@ -78,16 +78,19 @@ describe("lançamento avulso — carteira consistente com o imóvel", () => {
       valor: 123456, iptu: 12000, cond: 25000, recebido: null,
       dataPagamento: null, via: null, taxaComissaoBps: 1000, observacao: null,
     } });
-    expect(mocks.taxa.mock.invocationCallOrder[0]).toBeLessThan(mocks.transacao.mock.invocationCallOrder[0]);
+    expect(mocks.taxa).toHaveBeenCalledWith("2026-10", "empreendimento-destino", expect.objectContaining({ contrato: expect.any(Object) }));
+    expect(mocks.contrato.mock.invocationCallOrder[0]).toBeLessThan(mocks.taxa.mock.invocationCallOrder[0]);
+    expect(mocks.taxa.mock.invocationCallOrder[0]).toBeLessThan(mocks.criar.mock.invocationCallOrder[0]);
     expect(mocks.contrato.mock.invocationCallOrder[0]).toBeLessThan(mocks.criar.mock.invocationCallOrder[0]);
     expect(mocks.revalidar).toHaveBeenCalledWith("/recebimentos");
   });
 
   it("usa a carteira corrigida antes de abrir a transação, sem snapshot antigo", async () => {
     mocks.contrato.mockResolvedValue({ ...contratoAtual, unidade: { empreendimentoId: "origem" } });
-    mocks.taxa.mockImplementation(async () => {
+    mocks.taxa.mockResolvedValue(750);
+    mocks.transacao.mockImplementationOnce(async operacao => {
       mocks.contrato.mockResolvedValue(contratoAtual);
-      return 750;
+      return operacao({ recursoGovernado: { findUnique: mocks.governado }, contrato: { findUnique: mocks.contrato }, recebimento: { create: mocks.criar } });
     });
 
     await executar();

@@ -430,6 +430,8 @@ model Empreendimento {
   unidades     Unidade[]
   recebimentos Recebimento[]
   rateiosDespesa DespesaRateio[]
+  regrasComissao RegraComissao[]
+  alugueisLegados AluguelContratoLegado[]
 }
 
 model Locatario {
@@ -943,6 +945,45 @@ model ParametroComissao {
   taxaBps  Int    @default(1000) // 1000 = 10%
 }
 
+// A última vigência por empreendimento prevalece. Uma taxa nula encerra
+// a exceção e retoma a taxa global de cada mês. Zero é isenção explícita.
+model RegraComissao {
+  empreendimentoId String
+  vigencia         String
+  taxaBps          Int?
+  usuarioId        String
+  atualizadoEm     DateTime @updatedAt
+  empreendimento   Empreendimento @relation(fields: [empreendimentoId], references: [id], onDelete: Restrict)
+
+  @@id([empreendimentoId, vigencia])
+}
+
+model EventoRegraComissao {
+  id               String @id @default(uuid())
+  empreendimentoId String
+  vigencia         String
+  usuarioId        String
+  anteriorBps      Int
+  novaTaxaBps      Int?
+  criadoEm         DateTime @default(now())
+
+  @@index([empreendimentoId, vigencia])
+}
+
+// Identificação e composição informadas no Brisa, sem replicar o título,
+// nem expor a taxa nos dados operacionais dos contratos importados.
+model AluguelContratoLegado {
+  contaId          String @id
+  empreendimentoId String
+  taxaBps          Int
+  iptu             Int
+  cond             Int
+  conta            ContaReceberContratoLegado @relation(fields: [contaId], references: [id], onDelete: Restrict)
+  empreendimento   Empreendimento @relation(fields: [empreendimentoId], references: [id], onDelete: Restrict)
+
+  @@index([empreendimentoId])
+}
+
 model ContaReceberContratoLegado {
   id                String                  @id
   contratoLegadoId   String
@@ -959,6 +1000,7 @@ model ContaReceberContratoLegado {
   criadoEm          DateTime                @default(now())
   contrato          ContratoLegado          @relation(fields: [contratoLegadoId], references: [id], onDelete: Restrict)
   baixas            BaixaContaReceberContratoLegado[]
+  aluguel           AluguelContratoLegado?
 
   @@index([contratoLegadoId, vencimento])
   @@index([competencia])
