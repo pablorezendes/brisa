@@ -23,8 +23,8 @@ export function ResumoOperacaoUnificada({ financeiro, aReceber, movimento, fonte
   if (fonteFinanceiraUnica) return <div className={`mb-4 grid gap-3 ${quarentena ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
     <Kpi rotulo={financeiro ? "Total devido" : movimento ? "Entradas" : "Baixas disponíveis"} valor={financeiro || movimento ? <Dinheiro centavos={financeiro ? devido : entradas} /> : ativos} ajuda="Considera os lançamentos válidos nos filtros atuais." />
     {financeiro || movimento ? <>
-      <Kpi rotulo={financeiro ? aReceber ? "Recebido" : "Pago" : "Saídas"} valor={<Dinheiro centavos={financeiro ? pago : saidas} />} ajuda="Valores registrados nos lançamentos válidos desta seleção." />
-      <Kpi rotulo={financeiro ? "Saldo em aberto" : "Saldo de movimentos"} valor={<Dinheiro centavos={financeiro ? aberto : entradas - saidas} />} ajuda={financeiro ? "Saldo em aberto dos títulos válidos desta seleção." : "Entradas menos saídas dos movimentos válidos desta seleção."} />
+      <Kpi rotulo={financeiro ? aReceber ? "Recebido" : "Pago" : "Saídas"} valor={<Dinheiro centavos={financeiro ? pago : saidas} />} ajuda={financeiro ? "Soma das baixas dos títulos selecionados, inclusive as parciais. A data do pagamento pode ser diferente do vencimento." : "Valores registrados nos lançamentos válidos desta seleção."} />
+      <Kpi rotulo={financeiro ? "Saldo em aberto" : "Variação do caixa"} valor={<Dinheiro centavos={financeiro ? aberto : entradas - saidas} />} ajuda={financeiro ? "Saldo em aberto dos títulos válidos desta seleção." : "Entradas menos saídas dos movimentos válidos desta seleção."} />
     </> : null}
     {quarentena > 0 && <Kpi rotulo="Inconsistências na captura" valor={quarentena} nivel={quarentena ? "atencao" : "otimo"} ajuda="Registros com inconsistências ficam fora dos totais até a correção na origem." />}
   </div>;

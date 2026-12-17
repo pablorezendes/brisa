@@ -25,3 +25,12 @@ export function dataOperacionalUnificada(fonte: FonteComPeriodo): string | null 
 export function mesOperacionalUnificado(fonte: FonteComPeriodo): string | null {
   return dataOperacionalUnificada(fonte)?.slice(0, 7) ?? null;
 }
+
+/** No intervalo diário, títulos seguem o vencimento da parcela no Widesys.
+ * A competência continua sendo o critério da consulta mensal. */
+export function dataIntervaloFinanceiro(fonte: FonteComPeriodo): string | null {
+  if (fonte.dominio === "RECEBER" || fonte.dominio === "PAGAR") {
+    return dataValida(fonte.vencimento) ?? dataOperacionalUnificada(fonte);
+  }
+  return dataOperacionalUnificada(fonte);
+}

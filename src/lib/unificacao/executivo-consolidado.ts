@@ -1,5 +1,6 @@
 import type { LinhaUnificada } from "../unificacao/tipos";
-import { mesOperacionalUnificado } from "../unificacao/periodo";
+import { dataIntervaloFinanceiro, mesOperacionalUnificado } from "./periodo";
+import type { Periodo } from "../dominio/periodo";
 import type { Pendente } from "../consultas/executivo";
 import { integraFinanceiro } from "./projecao-widesys";
 
@@ -22,11 +23,12 @@ export function mesPadraoConsolidado(linhas: LinhaUnificada[], hoje: string) {
 
 /** Os mesmos títulos principais das listas alimentam os totais e sua composição.
  * Baixas detalham a liquidação do título. Somente MOVIMENTO afeta o caixa. */
-export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string[], mesesJanela: string[], hoje: string) {
+export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string[], mesesJanela: string[], hoje: string,
+  periodo?: Pick<Periodo, "de" | "ate"> | null) {
   const janela = new Set(mesesJanela);
   const serie = mesesSerie.map(novoMes);
   const porMes = new Map(serie.map(m => [m.mes, m]));
-  let titulosReceber = 0, devido = 0, recebido = 0, titulosPagar = 0, despesa = 0, despesaPaga = 0;
+  let titulosReceber = 0, devido = 0, recebido = 0, titulosPagar = 0, despesa = 0, despesaPaga = 0, despesaAberta = 0;
   let movimentos = 0, caixaReceita = 0, caixaDespesa = 0;
   const porEmp = new Map<string, { recebido: number; pagos: number }>();
   const pendentes: (Pendente & { mes: string })[] = [];
@@ -40,7 +42,10 @@ export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string
   for (const l of linhas) {
     if (!integraFinanceiro(l) || !l.contabiliza) continue;
     if (l.dominio !== "RECEBER" && l.dominio !== "PAGAR" && l.dominio !== "MOVIMENTO") continue;
-    const mes = mesOperacionalUnificado(l);
+    // Filtrar antes da série garante que gráfico, cartões e links usem os mesmos dias.
+    const data = periodo ? dataIntervaloFinanceiro(l) : null;
+    if (periodo && (!data || data < periodo.de || data > periodo.ate)) continue;
+    const mes = data?.slice(0, 7) ?? mesOperacionalUnificado(l);
     if (!mes) continue;
     const linhaMes = porMes.get(mes);
     if (!linhaMes) continue;
@@ -67,6 +72,7 @@ export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string
         titulosPagar++;
         despesa += valor;
         despesaPaga += pago;
+        despesaAberta += aberto;
       }
       continue;
     }
@@ -92,7 +98,7 @@ export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string
         totalDevido: valor, recebido: pago, saldoAberto: aberto, diasAtraso: Number.isFinite(dias) ? Math.max(0, Math.floor(dias)) : null });
     }
   }
-  return { serie, titulosReceber, devido, recebido, titulosPagar, despesa, despesaPaga,
+  return { serie, titulosReceber, devido, recebido, titulosPagar, despesa, despesaPaga, despesaAberta,
     taxa: devido > 0 ? recebido / devido : null, caixaReceita, caixaDespesa,
     saldoCaixa: caixaReceita - caixaDespesa, temCaixa: movimentos > 0,
     inadQtde: pendentes.length, inadValor: pendentes.reduce((s, p) => s + p.saldoAberto, 0),

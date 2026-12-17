@@ -1,7 +1,8 @@
 import { acessoAtual, exigirPaginaAcesso } from "@/lib/acesso/servidor";
-import { pode, podeAbrirRota } from "@/lib/acesso/politica";
+import { podeAbrirRota } from "@/lib/acesso/politica";
 import { operacaoNaRequisicao } from "@/lib/consultas/operacao-na-requisicao";
-import { chavesRestritasUnificacao } from "@/lib/unificacao/privacidade";
+import { filtrarOperacaoVisivel } from "@/lib/consultas/unificacao";
+import { ResumoCaixa } from "@/components/resumo-caixa";
 import { consolidarExecutivo, mesPadraoConsolidado } from "@/lib/unificacao/executivo-consolidado";
 import { prisma } from "@/lib/db";
 import Link from "next/link";
@@ -26,7 +27,7 @@ import {
   NOME_MES_COMPLETO,
   parseCompetencia,
 } from "@/lib/dominio/normalizacao";
-import { hojeISO, mesesEntre, parsePeriodo, rotulosCompetencias } from "@/lib/dominio/periodo";
+import { hojeISO, mesesEntre, parsePeriodoExato, rotulosCompetencias } from "@/lib/dominio/periodo";
 import {
   nivelAtraso,
   nivelInadimplencia,
@@ -61,7 +62,7 @@ export default async function PaginaExecutivo({
 }) {
   await exigirPaginaAcesso("/executivo");
   const sp = await searchParams;
-  const periodo = parsePeriodo(sp.de, sp.ate);
+  const periodo = parsePeriodoExato(sp.de, sp.ate);
   const [operacao, acesso, captura] = await Promise.all([
     operacaoNaRequisicao(), acessoAtual(),
     prisma.importacaoLegadoLote.findFirst({
@@ -70,8 +71,7 @@ export default async function PaginaExecutivo({
       select: { capturadoEm: true },
     }),
   ]);
-  const restritas = pode(acesso, "comissoes.ver") ? new Set<string>() : chavesRestritasUnificacao(operacao.fontes, operacao.decisoes);
-  const linhas = operacao.linhas.filter(l => !restritas.has(l.chave));
+  const { linhas } = filtrarOperacaoVisivel(operacao, acesso.perfil);
   const hoje = hojeISO();
   const mes = periodo?.meses[0] ?? (sp.mes && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.mes) ? sp.mes : mesPadraoConsolidado(linhas, hoje));
   const { ano, mes: mesNum } = parseCompetencia(mes);
@@ -79,7 +79,7 @@ export default async function PaginaExecutivo({
   const meses = periodo?.meses ?? [mes];
   const mesesSerie = periodo?.meses ?? mesesEntre(`${ano}-01`, `${ano}-12`);
   const rotulos = rotulosCompetencias(mesesSerie);
-  const consolidado = consolidarExecutivo(linhas, mesesSerie, meses, hoje);
+  const consolidado = consolidarExecutivo(linhas, mesesSerie, meses, hoje, periodo);
   const vm = {
     ...consolidado,
     naJanela: periodo ? "no período" : `em ${nomeMes}`,
@@ -91,13 +91,8 @@ export default async function PaginaExecutivo({
     comMesNaTabela: meses.length > 1,
   };
   const mesAnterior = !periodo && mesNum > 1 ? consolidado.serie[mesNum - 2] : null;
-  const caixaAnterior = mesAnterior?.caixa;
-  const qs = periodo ? `de=${periodo.de}&ate=${periodo.ate}` : `mes=${mes}`;
-  // O seletor do Executivo usa meses inteiros. Os links financeiros aplicam
-  // essa mesma janela às listas, que também aceitam filtros de dias exatos.
-  const ultimo = parseCompetencia(meses[meses.length - 1]);
-  const ultimoDia = new Date(Date.UTC(ultimo.ano, ultimo.mes, 0)).getUTCDate();
-  const qsFinanceiro = periodo ? `de=${meses[0]}-01&ate=${meses[meses.length - 1]}-${ultimoDia}` : qs;
+  const qsFinanceiro = periodo ? `de=${periodo.de}&ate=${periodo.ate}` : `mes=${mes}`;
+  const criterio = periodo ? "por vencimento" : "por competência";
   const perfilFinanceiro = acesso.perfil === "ADMINISTRADOR" || acesso.perfil === "FINANCEIRO";
   const podeVerTitulos = perfilFinanceiro && podeAbrirRota(acesso, "/financeiro/contas-a-receber");
   const podeVerDespesas = perfilFinanceiro && podeAbrirRota(acesso, "/financeiro/contas-a-pagar");
@@ -151,7 +146,7 @@ export default async function PaginaExecutivo({
   if (vm.temCaixa && vm.saldoCaixa < 0) {
     alertas.push({
       nivel: "critico",
-      titulo: periodo ? "Caixa negativo no período" : "Caixa negativo no mês",
+      titulo: "Saídas acima das entradas",
       texto: `Saíram ${formatarBRL(Math.abs(vm.saldoCaixa))} a mais do que entraram ${vm.naJanela}. Verifique os centros de custo antes de fechar.`,
       acao: podeVerMovimentos ? { rotulo: "Ver movimentos", href: `/caixa?${qsFinanceiro}` } : undefined,
     });
@@ -166,7 +161,7 @@ export default async function PaginaExecutivo({
           <div className="flex flex-wrap items-center gap-2">
             {periodo ? <Selo nivel="info">análise por período</Selo> : null}
             {!periodo ? <SeletorMes base="/executivo" mes={mes} /> : null}
-            <SeletorPeriodo base="/executivo" periodo={periodo} />
+            <SeletorPeriodo base="/executivo" periodo={periodo} diasExatos />
           </div>
         }
       />
@@ -184,21 +179,12 @@ export default async function PaginaExecutivo({
           />
         </div>
         <p className="text-sm leading-relaxed text-tinta">
-          {periodo ? (
-            <>
-              No <strong>período</strong> selecionado, entraram{" "}
-            </>
-          ) : (
-            <>
-              Em <strong>{nomeMes}</strong>, entraram{" "}
-            </>
-          )}
-          <strong>{formatarBRL(vm.recebido)}</strong> nos títulos a receber.{" "}
+          Dos <strong>{formatarBRL(vm.devido)}</strong> em títulos a receber selecionados {criterio},
+          já foram recebidos <strong>{formatarBRL(vm.recebido)}</strong>.{" "}
           {vm.inadQtde > 0 ? (
             <>
               <strong>{vm.inadQtde} cobrança(s)</strong> somando{" "}
-              <strong>{formatarBRL(vm.inadValor)}</strong> ainda não foram
-              pagas
+              <strong>{formatarBRL(vm.inadValor)}</strong> ainda têm saldo em aberto
             </>
           ) : (
             <>{vm.titulosReceber > 0 ? "Os títulos da janela estão quitados" : "Nenhum título a receber contabilizado na janela"}</>
@@ -211,7 +197,7 @@ export default async function PaginaExecutivo({
           ) : null}
           {vm.temCaixa ? (
             <Selo nivel={nvCaixa}>
-              caixa {vm.saldoCaixa >= 0 ? "positivo" : "negativo"}{" "}
+              variação {vm.saldoCaixa >= 0 ? "positiva" : "negativa"}{" "}
               {periodo ? "no período" : "no mês"}
             </Selo>
           ) : null}
@@ -230,9 +216,13 @@ export default async function PaginaExecutivo({
       />
 
       {/* ---------- KPIs ---------- */}
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-bold text-tinta">Títulos {criterio}</h2>
+        {podeVerTitulos && <Link href={`/financeiro?${qsFinanceiro}`} prefetch={false} className="text-sm font-semibold text-oliva-escura hover:underline">Conferir no Resumo financeiro →</Link>}
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
-          rotulo={periodo ? "Recebido no período" : "Recebido no mês"}
+          rotulo="Recebido dos títulos"
           valor={<Dinheiro centavos={vm.recebido} destaque />}
           variacao={
             !periodo ? (
@@ -242,10 +232,10 @@ export default async function PaginaExecutivo({
               />
             ) : undefined
           }
-          detalhe="pagamentos dos títulos da competência"
+          detalhe={`${vm.titulosReceber} títulos a receber ${criterio}`}
           nivel={periodo ? "info" : nivelVariacao(vm.recebido, mesAnterior?.recebido ?? null)}
           href={podeVerTitulos ? `/recebimentos?${qsFinanceiro}` : undefined}
-          ajuda="Valor pago dos títulos incluídos na janela pela competência. Consulte as entradas de caixa pela data da movimentação."
+          ajuda="Total já recebido dos títulos selecionados, inclusive em outras datas. As baixas por data de pagamento aparecem no quadro de caixa."
         />
         <Kpi
           rotulo={periodo ? "Devido no período" : "Devido no mês"}
@@ -258,7 +248,7 @@ export default async function PaginaExecutivo({
         <Kpi
           rotulo="Taxa de recebimento"
           valor={pct(vm.taxa)}
-          detalhe={`entrou ${formatarBRL(vm.recebido)} de ${formatarBRL(vm.devido)} devidos (acima de 100% = atrasos quitados)`}
+          detalhe={`recebidos ${formatarBRL(vm.recebido)} de ${formatarBRL(vm.devido)} devidos`}
           nivel={nvTaxa}
           nota={
             nvTaxa === "critico"
@@ -274,14 +264,14 @@ export default async function PaginaExecutivo({
                   { rotulo: "recebido", valor: vm.recebido, cor: COR_1 },
                   {
                     rotulo: "a receber",
-                    valor: Math.max(vm.devido - vm.recebido, 0),
+                    valor: vm.inadValor,
                     cor: COR_2,
                   },
                 ]}
               />
             ) : undefined
           }
-          ajuda={`Total recebido dividido pelo total devido ${periodo ? "do período" : "do mês"}. Acima de 100% é bom sinal: alguém quitou atrasos de meses anteriores. Bem abaixo de 100%, veja a lista de pendentes e cobre.`}
+          ajuda="Parcela já recebida do valor devido nos títulos selecionados."
         />
         <Kpi
           rotulo="Saldo a receber"
@@ -302,60 +292,30 @@ export default async function PaginaExecutivo({
               ? `${gravesQtde} ${gravesQtde === 1 ? "cobrança já passou" : "cobranças já passaram"} de 30 dias — comece por elas.`
               : undefined
           }
-          href={podeVerTitulos ? `/recebimentos?${qsFinanceiro}` : undefined}
-          ajuda={`Saldo das cobranças ${periodo ? "da janela" : "do mês"} após descontar o que já foi recebido. Registre pagamentos parciais com data e via; a pendência só some na quitação.`}
+          href={podeVerTitulos ? `/recebimentos?${qsFinanceiro}&situacao=aberto` : undefined}
+          ajuda="Soma dos saldos em aberto dos títulos selecionados, considerando as baixas já registradas."
         />
       </div>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Kpi
-          rotulo={periodo ? "Saldo de caixa no período" : "Saldo de caixa do mês"}
-          valor={<Dinheiro centavos={vm.saldoCaixa} destaque />}
-          variacao={
-            !periodo && vm.temCaixa ? (
-              <Variacao
-                atual={vm.saldoCaixa}
-                anterior={caixaAnterior?.saldo ?? null}
-              />
-            ) : undefined
-          }
-          detalhe={
-            vm.temCaixa
-              ? `entrou ${formatarBRL(vm.caixaReceita)}, saiu ${formatarBRL(vm.caixaDespesa)}`
-              : periodo
-                ? "sem lançamentos no período"
-                : "sem lançamentos no mês"
-          }
-          nivel={nvCaixa}
-          selo={
-            !vm.temCaixa
-              ? undefined
-              : vm.saldoCaixa >= 0
-                ? "positivo"
-                : "negativo"
-          }
-          nota={
-            vm.temCaixa && vm.saldoCaixa < 0
-              ? "Saiu mais do que entrou — confira os centros de custo dos lançamentos."
-              : undefined
-          }
-          href={podeVerMovimentos ? `/caixa?${qsFinanceiro}` : undefined}
-          ajuda="Entradas menos saídas dos movimentos. Transferências internas ficam fora do saldo."
-        />
-        <Kpi
-          rotulo="Despesas da competência"
+          rotulo="Total a pagar"
           valor={<Dinheiro centavos={vm.despesa} destaque />}
           detalhe={`${vm.titulosPagar} título(s) a pagar na janela`}
           href={podeVerDespesas ? `/financeiro/contas-a-pagar?${qsFinanceiro}` : undefined}
-          ajuda="Valor devido nos títulos a pagar da competência selecionada."
+          ajuda="Valor devido nos títulos a pagar selecionados, inclusive os quitados."
         />
         <Kpi
-          rotulo="Despesas pagas"
+          rotulo="Pago dos títulos"
           valor={<Dinheiro centavos={vm.despesaPaga} destaque />}
-          detalhe="pagamentos dos títulos da competência"
+          detalhe={`pagamentos dos títulos ${criterio}`}
           href={podeVerDespesas ? `/financeiro/contas-a-pagar?${qsFinanceiro}` : undefined}
           ajuda="Valor pago nos títulos a pagar da janela. Consulte as saídas de caixa pela data da movimentação."
         />
+        <Kpi rotulo="Saldo a pagar" valor={<Dinheiro centavos={vm.despesaAberta} destaque />}
+          detalhe="Após pagamentos totais e parciais"
+          href={podeVerDespesas ? `/financeiro/contas-a-pagar?${qsFinanceiro}&situacao=aberto` : undefined} />
       </div>
+      {podeVerMovimentos && <ResumoCaixa mes={mes} periodo={periodo} />}
 
       <section className="mt-6">
         <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -455,12 +415,12 @@ export default async function PaginaExecutivo({
 
           <Card className="p-5 min-[1180px]:col-span-8">
             <TituloCard
-              titulo="Entradas, saídas e saldo"
+              titulo="Entradas, saídas e variação"
               nivel={nvCaixa}
-              ajuda="Entradas e saídas por mês. A linha mostra o saldo de cada mês."
+              ajuda="A linha mostra as entradas menos as saídas de cada mês, limitadas aos dias selecionados."
               direita={
                 <span className="font-mono text-[11px] text-tinta-suave">
-                  saldo em foco: <strong className="text-tinta">{formatarBRL(vm.saldoCaixa)}</strong>
+                  variação de <strong className="text-tinta">{formatarBRL(vm.saldoCaixa)}</strong>
                 </span>
               }
             />
@@ -468,7 +428,7 @@ export default async function PaginaExecutivo({
               <>
                 <FluxoCaixaInterativo dados={vm.caixaLinhas} />
                 <p className="mt-2 text-xs leading-relaxed text-tinta-suave">
-                  {periodo ? "Na janela selecionada" : `Em ${nomeMes}`}, entraram {formatarBRL(vm.caixaReceita)} e saíram {formatarBRL(vm.caixaDespesa)} — saldo de{" "}
+                  {periodo ? "Na janela selecionada" : `Em ${nomeMes}`}, entraram {formatarBRL(vm.caixaReceita)} e saíram {formatarBRL(vm.caixaDespesa)} — variação de{" "}
                   <strong className="font-mono text-tinta">{formatarBRL(vm.saldoCaixa)}</strong>.
                 </p>
               </>
@@ -484,7 +444,7 @@ export default async function PaginaExecutivo({
                       <th>Mês</th>
                       <th className="text-right">Receita</th>
                       <th className="text-right">Saídas</th>
-                      <th className="text-right">Saldo</th>
+                      <th className="text-right">Variação</th>
                     </tr>
                   </thead>
                   <tbody>

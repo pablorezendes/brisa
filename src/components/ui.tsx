@@ -670,10 +670,12 @@ export function SeletorPeriodo({
   base,
   periodo,
   extras,
+  diasExatos = false,
 }: {
   base: string;
   periodo: Periodo | null;
   extras?: Record<string, string>;
+  diasExatos?: boolean;
 }) {
   const presets = presetsPeriodo();
   const qsExtras = Object.entries(extras ?? {})
@@ -709,7 +711,9 @@ export function SeletorPeriodo({
         <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-lg border border-tinta bg-carta p-4">
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-tinta-suave">
             Analisar por período
-            <Ajuda dica="Escolha as datas de início e fim no calendário. O sistema apura tudo por mês (competência), então o período considera os meses inteiros entre as duas datas — de 15/03 a 10/05 analisa MAR, ABR e MAI. Para voltar à visão de um mês só, use o ×." />
+            <Ajuda dica={diasExatos
+              ? "O intervalo inclui o primeiro e o último dia. Os títulos usam o vencimento e o caixa usa a data de lançamento. Para consultar por competência mensal, use o ×."
+              : "O período considera os meses inteiros entre as duas datas. Para voltar à visão de um mês só, use o ×."} />
           </div>
           <form method="get" action={base} className="flex flex-col gap-2.5">
             {Object.entries(extras ?? {}).map(([k, v]) => (

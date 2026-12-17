@@ -40,6 +40,25 @@ describe("consulta de origens e situação real da consolidação", () => {
     expect(resultado.total).toBe(1);
     expect(resultado.resumo).toMatchObject({ devido: 1000, pago: 200, aberto: 800 });
   });
+  it.each(["RECEBER", "PAGAR"] as const)("aplica os limites inclusivos do vencimento em %s sem alterar a consulta por competência", async dominio => {
+    const base = { ...linha("inicio", "WIDESYS", ["WIDESYS"]), dominio, competencia: "2026-11", vencimento: "2026-11-18", valor: 1000, pago: 200, aberto: 800 };
+    mocks.ler.mockResolvedValue({ linhas: [
+      base,
+      { ...base, chave: "fim", competencia: "2026-12", vencimento: "2026-12-17", pago: 1000, aberto: 0 },
+      { ...base, chave: "anterior", vencimento: "2026-11-17" },
+      { ...base, chave: "posterior", competencia: "2026-12", vencimento: "2026-12-18" },
+      { ...base, chave: "ausente", estado: "AUSENTE", contabiliza: false },
+      { ...base, chave: "vinculada", estado: "VINCULADO", contabiliza: false },
+    ], decisoes: [] });
+    const filtros = { dominio, de: "2026-11-18", ate: "2026-12-17", porPagina: 1 };
+    const lista = await listarTitulosFinanceiros(filtros);
+    expect(lista).toMatchObject({ total: 2, paginas: 2, itens: [{ chave: "fim" }], resumo: { devido: 2000, pago: 1200, aberto: 800 } });
+    expect(await listarUnificados(filtros)).toEqual(lista);
+    expect(await listarTitulosFinanceiros({ ...filtros, pagina: 2 })).toMatchObject({ itens: [{ chave: "inicio" }], resumo: lista.resumo });
+    expect(await listarTitulosFinanceiros({ ...filtros, mes: "2026-11" })).toMatchObject({ total: 1, itens: [{ chave: "inicio" }] });
+    expect(await listarTitulosFinanceiros({ dominio, mes: "2026-11" })).toMatchObject({ total: 2, resumo: { devido: 2000, pago: 400, aberto: 1600 } });
+    expect(await listarTitulosFinanceiros({ ...filtros, estado: "AUSENTE" })).toMatchObject({ total: 1, itens: [{ chave: "ausente" }], resumo: { devido: 0, pago: 0, aberto: 0 } });
+  });
   it.each(["RECEBER", "PAGAR"] as const)("filtra %s por saldo antes de paginar e totalizar", async dominio => {
     const base = { ...linha("parcial", "WIDESYS", ["WIDESYS"]), dominio, valor: 1000, pago: 200, aberto: 800, vencimento: "2020-01-01" };
     mocks.ler.mockResolvedValue({ linhas: [

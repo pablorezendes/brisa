@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { dataOperacionalUnificada, mesOperacionalUnificado } from "./periodo";
+import { dataIntervaloFinanceiro, dataOperacionalUnificada, mesOperacionalUnificado } from "./periodo";
 
 describe("período operacional único por fonte", () => {
   it.each(["RECEBER", "PAGAR"] as const)("%s pertence à competência mesmo com vencimento e pagamento em outros meses", dominio => {
     const fonte = { dominio, competencia: "2026-04", vencimento: "2026-05-10", data: "2026-06-15" };
     expect(dataOperacionalUnificada(fonte)).toBe("2026-04-01");
     expect(mesOperacionalUnificado(fonte)).toBe("2026-04");
+    expect(dataIntervaloFinanceiro(fonte)).toBe("2026-05-10");
   });
 
   it("título sem competência usa vencimento e só depois data", () => {
@@ -18,6 +19,13 @@ describe("período operacional único por fonte", () => {
     const fonte = { dominio, competencia: "2026-04", vencimento: "2026-05-10", data: "2026-06-15" };
     expect(dataOperacionalUnificada(fonte)).toBe("2026-06-15");
     expect(mesOperacionalUnificado(fonte)).toBe("2026-06");
+    expect(dataIntervaloFinanceiro(fonte)).toBe("2026-06-15");
+  });
+
+  it("sem vencimento válido mantém a competência ou a data do registro como alternativa", () => {
+    expect(dataIntervaloFinanceiro({ dominio: "PAGAR", competencia: "2026-05", data: "2026-06-10" })).toBe("2026-05-01");
+    expect(dataIntervaloFinanceiro({ dominio: "RECEBER", vencimento: "2026-02-30", data: "2026-04-12" })).toBe("2026-04-12");
+    expect(dataIntervaloFinanceiro({ dominio: "RECEBER" })).toBeNull();
   });
 
   it("demais fontes usam vencimento e competência como alternativas ordenadas", () => {

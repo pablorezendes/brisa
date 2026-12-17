@@ -6,7 +6,10 @@ type JanelaLegada = { mes?: string; ano?: string; de?: string; ate?: string };
 export function hrefFinanceiroPeriodo(base: string, dados: JanelaLegada, filtros: Record<string, string> = {}) {
   const query = new URLSearchParams(filtros);
   const periodo = parsePeriodo(dados.de, dados.ate);
-  if (periodo) {
+  if (periodo && ["/executivo", "/financeiro", "/caixa", "/recebimentos", "/financeiro/contas-a-pagar", "/relatorios"].includes(base)) {
+    query.set("de", periodo.de);
+    query.set("ate", periodo.ate);
+  } else if (periodo) {
     const primeiro = periodo.meses[0];
     const ultimo = periodo.meses.at(-1)!;
     const [ano, mes] = ultimo.split("-").map(Number);

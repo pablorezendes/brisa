@@ -6,7 +6,7 @@ import { exigirPermissaoAcesso } from "../acesso/servidor";
 import { prisma } from "../db";
 import { normalizar } from "../dominio/normalizacao";
 import { operacaoNaRequisicao } from "./operacao-na-requisicao";
-import { dataOperacionalUnificada, mesOperacionalUnificado } from "../unificacao/periodo";
+import { dataIntervaloFinanceiro, mesOperacionalUnificado } from "../unificacao/periodo";
 import { correspondeOrigem, resumirOrganizacaoFinanceira } from "../unificacao/origens";
 import { apresentarClassificacaoDespesa, carregarClassificacoesApresentacao } from "../despesas/classificacao-apresentacao";
 import { DOMINIOS_UNIFICACAO, type FiltrosUnificacao, type FonteUnificacao, type LinhaUnificada, type ListaUnificada } from "../unificacao/tipos";
@@ -28,6 +28,11 @@ const ler = cache(async (dominio?: "RECEBER" | "PAGAR") => {
   const perfil = await perfilAtual();
   if (!["ADMINISTRADOR", "FINANCEIRO"].includes(perfil)) notFound();
   const operacao = await operacaoNaRequisicao(dominio);
+  return filtrarOperacaoVisivel(operacao, perfil);
+});
+
+/** Restringe os dados da projeção de acordo com o perfil já autorizado pelo chamador. */
+export function filtrarOperacaoVisivel(operacao: Awaited<ReturnType<typeof operacaoNaRequisicao>>, perfil: string) {
   if (perfilPodeVerComissoes(perfil)) return { ...operacao, perfil };
   // Uma nota com parcela restrita não pode revelar seu total por outra tela,
   // pelos candidatos de duplicidade ou pela fonte associada a outro título.
@@ -52,7 +57,7 @@ const ler = cache(async (dominio?: "RECEBER" | "PAGAR") => {
     fontes: operacao.fontes.filter(f => !chavesRestritas.has(f.chave)).map(semCamposComissao),
     linhas: operacao.linhas.filter(l => !chavesRestritas.has(l.chave)).map(l => ({ ...semCamposComissao(l), candidatos: l.candidatos.filter(c => !chavesRestritas.has(c.chave)) })),
   };
-});
+}
 
 const parametroReservado = (linha: FonteUnificacao) =>
   linha.dominio === "PARAMETRO" &&
@@ -81,21 +86,26 @@ async function apresentarClassificacaoLista(lista: ListaUnificada, perfil: strin
   return classificacoes.size ? { ...lista, itens: lista.itens.map(item => apresentarClassificacaoDespesa(item, classificacoes)) } : lista;
 }
 
-function filtrarLista({ linhas, decisoes }: Awaited<ReturnType<typeof ler>>, filtros: FiltrosUnificacao): ListaUnificada {
+/** A entrada já deve ter passado pela autorização e pelas restrições de visibilidade de ler(). */
+export function filtrarLista({ linhas, decisoes }: Pick<Awaited<ReturnType<typeof ler>>, "linhas" | "decisoes">, filtros: FiltrosUnificacao): ListaUnificada {
   const hoje = hojeUnificacao();
   const q = normalizar(filtros.q?.slice(0,120));
   const dominio = DOMINIOS_UNIFICACAO.find(d => d === filtros.dominio);
   const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(filtros.mes ?? "") ? filtros.mes : null;
   const de = /^\d{4}-\d{2}-\d{2}$/.test(filtros.de ?? "") ? filtros.de : null;
   const ate = /^\d{4}-\d{2}-\d{2}$/.test(filtros.ate ?? "") ? filtros.ate : null;
+  const estados = ["ATIVO","PENDENTE","VINCULADO","QUARENTENA","REVISAR","AUSENTE"];
+  const filtro = estados.includes(filtros.estado ?? "") ? filtros.estado : null;
   const universo = linhas.filter(l => {
     if (dominio && l.dominio !== dominio) return false;
+    if (filtro && (dominio === "PAGAR" || dominio === "RECEBER") && l.estado !== filtro) return false;
     if (!correspondeOrigem(l, filtros.origem)) return false;
     if (q && !normalizar(`${l.titulo} ${l.descricao} ${Object.values(l.campos).filter(c => l.origem !== "BRISA" || c.tipo !== "dinheiro").map(c => c.valor).join(" ")}`).includes(q)) return false;
     if (mes && mesOperacionalUnificado(l) !== mes) return false;
-    const data = dataOperacionalUnificada(l);
-    if (de && (!data || data < de)) return false;
-    if (ate && (!data || data > ate)) return false;
+    if (de || ate) {
+      const data = dataIntervaloFinanceiro(l);
+      if (!data || (de && data < de) || (ate && data > ate)) return false;
+    }
     if ((filtros.situacao || filtros.vencidos) && (l.dominio === "PAGAR" || l.dominio === "RECEBER")) {
       if (l.estado !== "ATIVO" || !l.contabiliza || l.cancelado || l.informativo || l.aberto == null) return false;
       if (filtros.situacao === "aberto" && l.aberto <= 0) return false;
@@ -124,8 +134,6 @@ function filtrarLista({ linhas, decisoes }: Awaited<ReturnType<typeof ler>>, fil
       if (l.natureza === "SAIDA") resumo.saidas += l.valor ?? 0;
     }
   }
-  const estados = ["ATIVO","PENDENTE","VINCULADO","QUARENTENA","REVISAR","AUSENTE"];
-  const filtro = estados.includes(filtros.estado ?? "") ? filtros.estado : null;
   const resultado = universo.filter(l => filtro ? l.estado === filtro : l.estado !== "VINCULADO" && l.estado !== "AUSENTE").sort((a,b) => (b.vencimento ?? b.data ?? "").localeCompare(a.vencimento ?? a.data ?? "") || a.titulo.localeCompare(b.titulo,"pt-BR") || a.chave.localeCompare(b.chave));
   const porPagina = Number.isSafeInteger(filtros.porPagina) && filtros.porPagina! > 0 ? Math.min(filtros.porPagina!,100) : 25;
   const paginas = Math.max(1,Math.ceil(resultado.length/porPagina));

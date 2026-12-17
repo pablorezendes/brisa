@@ -35,7 +35,8 @@ const diaLocal = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo
 
 export async function saldosDaCaptura(
   lote: { id: string; capturadoEm: Date },
-  fonte: LinhaEscopoAuditoria,
+  fonte: Pick<LinhaEscopoAuditoria, "quarentena" | "somaFonte" | "somaAceita" | "quantidadeFonte">,
+  janela: "ultimaCaptura" | "desdeInicio" = "ultimaCaptura",
 ) {
   const origem = ORIGEM_CADASTROS_WIDESYS;
   if (fonte.quarentena > 0 || fonte.somaFonte !== fonte.somaAceita) return null;
@@ -46,7 +47,7 @@ export async function saldosDaCaptura(
       orderBy: { capturadoEm: "desc" },
       select: { id: true, capturadoEm: true, _count: { select: { itens: { where: { modulo: "contas" } } } } },
     }),
-    prisma.importacaoLegadoLote.findFirst({
+    janela === "desdeInicio" ? null : prisma.importacaoLegadoLote.findFirst({
       where: { origem, status: { in: ["CONCLUIDO", "QUARENTENA"] }, capturadoEm: { lt: lote.capturadoEm },
         itens: { some: { escopo: "MOVIMENTO" } } },
       orderBy: { capturadoEm: "desc" }, select: { capturadoEm: true },

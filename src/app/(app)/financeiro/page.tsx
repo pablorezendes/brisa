@@ -4,13 +4,13 @@ import { novosDisponiveis } from "@/lib/interface/atalhos-operacao";
 import { navegacaoAcesso, pode, podeAbrirRota } from "@/lib/acesso/politica";
 import { podeExibirAcao } from "@/components/acao-autorizada";
 import { IconeMenu, type IconeMenuNome } from "@/components/icones-menu";
-import { btnPrimario, btnSecundario, Dinheiro, Kpi, PageHeader, SeletorMes, Sigilo } from "@/components/ui";
+import { btnPrimario, btnSecundario, Dinheiro, Kpi, PageHeader, SeletorMes, SeletorPeriodo, Sigilo } from "@/components/ui";
+import { ResumoCaixa } from "@/components/resumo-caixa";
 import { operacaoNaRequisicao } from "@/lib/consultas/operacao-na-requisicao";
-import { listarUnificados } from "@/lib/consultas/unificacao";
+import { filtrarOperacaoVisivel, listarUnificados } from "@/lib/consultas/unificacao";
 import { formatarCompetencia } from "@/lib/dominio/normalizacao";
-import { hojeISO } from "@/lib/dominio/periodo";
+import { hojeISO, parsePeriodoExato } from "@/lib/dominio/periodo";
 import { mesPadraoConsolidado } from "@/lib/unificacao/executivo-consolidado";
-import { chavesRestritasUnificacao } from "@/lib/unificacao/privacidade";
 
 export const metadata = { title: "Resumo financeiro — Brisa" };
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ type Atalho = {
 export default async function PaginaFinanceiro({
   searchParams,
 }: {
-  searchParams: Promise<{ mes?: string }>;
+  searchParams: Promise<{ mes?: string; de?: string; ate?: string }>;
 }) {
   await exigirPaginaAcesso("/financeiro");
   const [sp, acesso] = await Promise.all([searchParams, acessoAtual()]);
@@ -38,22 +38,34 @@ export default async function PaginaFinanceiro({
     perfis: PERFIS_UNIFICACAO,
   });
   const hoje = hojeISO();
+  const periodo = podeConsolidar ? parsePeriodoExato(sp.de, sp.ate) : null;
   let mes = hoje.slice(0, 7);
-  if (sp.mes && RE_MES.test(sp.mes)) {
+  if (periodo) {
+    mes = periodo.ate.slice(0, 7);
+  } else if (sp.mes && RE_MES.test(sp.mes)) {
     mes = sp.mes;
   } else if (podeConsolidar) {
     const operacao = await operacaoNaRequisicao();
-    const restritas = pode(acesso, "comissoes.ver") ? new Set<string>() : chavesRestritasUnificacao(operacao.fontes, operacao.decisoes);
-    mes = mesPadraoConsolidado(operacao.linhas.filter(linha => !restritas.has(linha.chave)), hoje);
+    mes = mesPadraoConsolidado(filtrarOperacaoVisivel(operacao, acesso.perfil).linhas, hoje);
   }
   const abrir = (href: string) => podeAbrirRota(acesso, href.split("?")[0]);
   const permitido = (atalho: Atalho) => abrir(atalho.href)
     && (!atalho.perfis || atalho.perfis.includes(acesso.perfil));
-  const [receber, pagar, movimentos] = await Promise.all([
-    podeConsolidar ? listarUnificados({ dominio: "RECEBER", mes, porPagina: 1 }) : null,
-    podeConsolidar ? listarUnificados({ dominio: "PAGAR", mes, porPagina: 1 }) : null,
-    podeConsolidar && abrir("/caixa") ? listarUnificados({ dominio: "MOVIMENTO", mes, porPagina: 1 }) : null,
-  ]);
+  const podeVerCaixa = podeConsolidar && abrir("/caixa");
+  const filtros: Record<string, string> = periodo ? { de: periodo.de, ate: periodo.ate } : { mes };
+  const consulta = new URLSearchParams(filtros).toString();
+  const contas = [
+    { dominio: "RECEBER", href: "/recebimentos", rotulo: "A receber", liquidado: "Recebido", vencidas: "Ver cobranças vencidas" },
+    { dominio: "PAGAR", href: "/financeiro/contas-a-pagar", rotulo: "A pagar", liquidado: "Pago", vencidas: "Ver despesas vencidas" },
+  ] as const;
+  const titulos = await Promise.all(contas.filter(c => podeConsolidar && abrir(c.href)).map(async conta => {
+    const opcoes = { ...filtros, dominio: conta.dominio, porPagina: 1 };
+    const [todas, abertas] = await Promise.all([
+      listarUnificados(opcoes),
+      listarUnificados({ ...opcoes, situacao: "aberto" }),
+    ]);
+    return { ...conta, lista: `${conta.href}?${consulta}`, resumo: todas.resumo, quantidadeEmAberto: abertas.resumo.ativos };
+  }));
   const novos = novosDisponiveis(navegacaoAcesso(acesso), acesso.perfil);
   const tarefas = [
     { titulo: "Contas a receber", descricao: "Registre uma cobrança ou dê baixa em uma conta que já existe.", href: "/recebimentos", icone: "recebimentos", criar: "Nova conta a receber" },
@@ -83,17 +95,20 @@ export default async function PaginaFinanceiro({
     <div>
       <PageHeader
         titulo="Resumo financeiro"
-        descricao="Consulte o mês selecionado ou crie um lançamento."
-        acoes={<SeletorMes base="/financeiro" mes={mes} />}
+        descricao={periodo ? "Títulos por vencimento e caixa pela data de lançamento." : "Consulte o mês selecionado ou crie um lançamento."}
+        acoes={<>
+          {!periodo && <SeletorMes base="/financeiro" mes={mes} />}
+          {podeConsolidar && <SeletorPeriodo base="/financeiro" periodo={periodo} diasExatos />}
+        </>}
       />
 
       {podeConsolidar ? (
-        <section className={`mb-6 grid gap-4 md:grid-cols-2 ${movimentos ? "min-[1160px]:grid-cols-3" : ""}`} aria-label="Tarefas financeiras">
+        <section className={`mb-6 grid gap-4 md:grid-cols-2 ${podeVerCaixa ? "min-[1160px]:grid-cols-3" : ""}`} aria-label="Tarefas financeiras">
           {tarefas.filter(tarefa => abrir(tarefa.href)).map(tarefa => {
             const criar = novos.find(item => item.href === tarefa.href + "/novo");
             const caixa = tarefa.href === "/caixa";
             const receber = tarefa.href === "/recebimentos";
-            const lista = `${tarefa.href}?mes=${mes}`;
+            const lista = `${tarefa.href}?${consulta}`;
             return (
               <article key={tarefa.href} className="flex flex-col rounded-xl border border-contorno bg-carta p-5">
                 <h2 className="text-base font-bold">
@@ -117,38 +132,52 @@ export default async function PaginaFinanceiro({
         <Link className={btnPrimario} href={`/carteira?aba=financeiro&mes=${mes}`}>Consultar o financeiro da minha carteira</Link>
       )}
 
-      {receber && pagar && (
+      {titulos.length > 0 && (
         <section className="mb-6" aria-labelledby="valores-financeiros">
-          <h2 id="valores-financeiros" className="text-base font-bold text-tinta">Valores do mês · {formatarCompetencia(mes)}</h2>
-          <div className={`mt-3 grid gap-3 ${movimentos ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
-            <Kpi
-              rotulo="A receber em aberto"
-              valor={<Dinheiro centavos={receber.resumo.aberto} />}
-              detalhe={<Sigilo>{receber.resumo.ativos} contas no mês</Sigilo>}
-              href={`/recebimentos?mes=${mes}&situacao=aberto`}
-              ajuda="Saldo em aberto dos títulos válidos a receber."
-            />
-            <Kpi
-              rotulo="A pagar em aberto"
-              valor={<Dinheiro centavos={pagar.resumo.aberto} />}
-              detalhe={<Sigilo>{pagar.resumo.ativos} contas no mês</Sigilo>}
-              href={`/financeiro/contas-a-pagar?mes=${mes}&situacao=aberto`}
-              ajuda="Saldo em aberto dos títulos válidos a pagar."
-            />
-            {movimentos && <Kpi
-              rotulo="Saldo de entradas e saídas"
-              valor={<Dinheiro centavos={movimentos.resumo.entradas - movimentos.resumo.saidas} />}
-              detalhe="Entradas menos saídas"
-              href={abrir("/caixa") ? `/caixa?mes=${mes}` : undefined}
-              ajuda="Entradas menos saídas dos movimentos válidos."
-            />}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="valores-financeiros" className="text-base font-bold text-tinta">
+              {periodo ? `Títulos por vencimento · ${periodo.rotulo}` : `Títulos por competência · ${formatarCompetencia(mes)}`}
+            </h2>
+            {abrir("/executivo") && (
+              <Link prefetch={false} className="text-sm font-semibold text-oliva-escura hover:underline" href={`/executivo?${consulta}`}>
+                Conferir no Executivo →
+              </Link>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-tinta-suave">Os valores pagos e recebidos pertencem aos títulos selecionados, mesmo quando a baixa ocorreu em outra data.</p>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {titulos.map(({ dominio, rotulo, liquidado, lista, resumo, quantidadeEmAberto }) => (
+              <Kpi
+                key={dominio}
+                rotulo={`${rotulo} em aberto`}
+                valor={<Dinheiro centavos={resumo.aberto} />}
+                detalhe={<Sigilo>{quantidadeEmAberto} {quantidadeEmAberto === 1 ? "conta" : "contas"} em aberto</Sigilo>}
+                href={lista}
+                ajuda="Abra a lista para conferir todos os títulos desta seleção, inclusive os quitados."
+                grafico={(
+                  <dl className="flex flex-wrap gap-x-8 gap-y-2 border-t border-contorno pt-3 text-xs text-tinta-suave">
+                    <div className="min-w-0">
+                      <dt>Total devido</dt>
+                      <dd className="mt-1 text-sm text-tinta"><Sigilo><Dinheiro centavos={resumo.devido} destaque /></Sigilo></dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>{liquidado}</dt>
+                      <dd className="mt-1 text-sm text-tinta"><Sigilo><Dinheiro centavos={resumo.pago} destaque /></Sigilo></dd>
+                    </div>
+                  </dl>
+                )}
+              />
+            ))}
           </div>
           <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-oliva-escura">
-            <Link prefetch={false} className="hover:underline" href={`/recebimentos?mes=${mes}&vencidos=1`}>Ver cobranças vencidas →</Link>
-            <Link prefetch={false} className="hover:underline" href={`/financeiro/contas-a-pagar?mes=${mes}&vencidos=1`}>Ver despesas vencidas →</Link>
+            {titulos.map(({ dominio, lista, vencidas }) => (
+              <Link key={dominio} prefetch={false} className="hover:underline" href={`${lista}&vencidos=1`}>{vencidas} →</Link>
+            ))}
           </div>
         </section>
       )}
+
+      {podeVerCaixa && <ResumoCaixa mes={mes} periodo={periodo} />}
 
       {gruposVisiveis.length > 0 && (
         <details className="mb-5 rounded-xl border border-contorno bg-carta">

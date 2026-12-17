@@ -173,10 +173,23 @@ describe("popup financeiro integrado à lista SSR", () => {
   });
 
   it("mostra filtros avançados aplicados e preserva o filtro de data", async () => {
-    const html = renderToStaticMarkup(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar", parametros: { de: "2026-06-01", vencidos: "1" } }));
+    const html = renderToStaticMarkup(await OperacaoUnificada({ dominio: "PAGAR", titulo: "Pagar", base: "/financeiro/contas-a-pagar", parametros: { de: "2026-06-01", vencidos: "1", estado: "ATIVO" } }));
     expect(html).toMatch(/<details[^>]*open=""[^>]*><summary[^>]*>Mais filtros · há filtros aplicados/);
     expect(html).toContain('value="2026-06-01"');
     expect(mocks.listar).toHaveBeenCalledWith(expect.objectContaining({ de: "2026-06-01", vencidos: true }));
+  });
+
+  it.each(["PAGAR", "RECEBER"] as const)("deixa o intervalo de vencimento visível e separado da competência em %s", async dominio => {
+    const parametros = { de: "2026-11-18", ate: "2026-12-17" };
+    const base = dominio === "PAGAR" ? "/financeiro/contas-a-pagar" : "/recebimentos";
+    const html = renderToStaticMarkup(await OperacaoUnificada({ dominio, titulo: "Contas", base, parametros }));
+    const filtros = html.split("<details")[0];
+    expect(filtros).toContain("Vencimento de");
+    expect(filtros).toContain("Vencimento até");
+    expect(filtros).toContain("Competência");
+    expect(html.match(/name="de"/g)).toHaveLength(1);
+    expect(html.match(/name="ate"/g)).toHaveLength(1);
+    expect(mocks.listar).toHaveBeenCalledWith(expect.objectContaining({ ...parametros, mes: "", dominio }));
   });
 
   it("envia somente o DTO exibido e preserva as 25 linhas da paginação", async () => {

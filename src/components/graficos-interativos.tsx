@@ -310,7 +310,7 @@ export function FluxoCaixaInterativo({ dados }: { dados: LinhaCaixa[] }) {
         {[
           [CORES.recebido, "Entradas"],
           [CORES.saida, "Saídas"],
-          [CORES.comissao, "Saldo"],
+          [CORES.comissao, "Variação"],
         ].map(([cor, nome]) => (
           <span key={nome} className="inline-flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: cor }} />
@@ -321,7 +321,7 @@ export function FluxoCaixaInterativo({ dados }: { dados: LinhaCaixa[] }) {
       <div
         className="grafico-executivo h-[280px] min-w-0 w-full"
         role="img"
-        aria-label="Entradas, despesas e saldo mensal do caixa"
+        aria-label="Entradas, despesas e variação mensal do caixa"
       >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={dados} margin={{ top: 16, right: 4, bottom: 0, left: 0 }} accessibilityLayer>
@@ -368,7 +368,7 @@ export function FluxoCaixaInterativo({ dados }: { dados: LinhaCaixa[] }) {
             <Line
               type="monotone"
               dataKey="saldo"
-              name="Saldo"
+              name="Variação"
               stroke={CORES.comissao}
               strokeWidth={2.5}
               dot={{ r: 3, fill: "#fff", stroke: CORES.comissao, strokeWidth: 2 }}

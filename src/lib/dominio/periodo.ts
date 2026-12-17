@@ -1,11 +1,9 @@
 /**
  * Período de análise — datas de início e fim escolhidas num calendário.
  *
- * O sistema inteiro trabalha por competência mensal ("YYYY-MM"): comissão,
- * inadimplência, caixa e temporada são apurados por mês. Por isso o período
- * selecionado no calendário é traduzido para a LISTA DE COMPETÊNCIAS que as
- * datas cobrem — escolher 15/03 a 10/05 analisa MAR, ABR e MAI inteiros.
- * Essa regra vai explicada no "i" do seletor.
+ * A lista de meses define as colunas dos gráficos. No Executivo e no Resumo
+ * financeiro, de/ate recortam os dias dos meses de início e fim. Relatórios
+ * por competência continuam usando os meses inteiros.
  *
  * Querystring: ?de=YYYY-MM-DD&ate=YYYY-MM-DD. Quando o período está presente
  * e válido, ele vence o ?mes/?ano da página.
@@ -99,6 +97,12 @@ export function parsePeriodo(
     meses,
     rotulo: `${formatarDataCurta(de)} a ${formatarDataCurta(ate)} · ${n} ${n === 1 ? "mês" : "meses"}`,
   };
+}
+
+/** Um intervalo de poucos dias pode cruzar dois meses sem incluir os dois meses inteiros. */
+export function parsePeriodoExato(de?: string, ate?: string): Periodo | null {
+  const periodo = parsePeriodo(de, ate);
+  return periodo && { ...periodo, rotulo: `${formatarDataCurta(periodo.de)} a ${formatarDataCurta(periodo.ate)}` };
 }
 
 /**
