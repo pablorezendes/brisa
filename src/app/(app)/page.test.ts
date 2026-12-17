@@ -25,9 +25,24 @@ it.each(["FINANCEIRO", "ADMINISTRADOR", "OPERADOR"])("inicia %s no financeiro", 
   await expect(Home({ searchParams: Promise.resolve({}) })).rejects.toThrow(/^\/financeiro$/);
 });
 
-it.each(["SOCIO", "CONTABILIDADE", "CONSULTA"])("mantém %s na carteira", async perfil => {
+it.each(["SOCIO", "CONSULTA"])("mantém %s na carteira", async perfil => {
   usuario.mockResolvedValue({ ...base, perfil });
   await expect(Home({ searchParams: Promise.resolve({}) })).rejects.toThrow(/^\/carteira$/);
+});
+
+it("leva o contador autorizado direto ao livro e preserva a carteira quando faltam permissões", async () => {
+  const contador = { ...base, perfil: "CONTABILIDADE" };
+  usuario.mockResolvedValue(contador);
+  await expect(Home({ searchParams: Promise.resolve({}) })).rejects.toThrow(/^\/contabilidade$/);
+  for (const dados of [
+    { acessoGlobal: false },
+    { permissoesNegadas: '["contabilidade.ver"]' },
+    { permissoesNegadas: '["financeiro.ver"]' },
+    { regrasAcesso: [{ tipo: "UNIDADE", recursoId: "privado", efeito: "BLOQUEAR" }] },
+  ]) {
+    usuario.mockResolvedValue({ ...contador, ...dados });
+    await expect(Home({ searchParams: Promise.resolve({}) })).rejects.toThrow(/^\/carteira$/);
+  }
 });
 
 it("respeita escopo restrito e revogação do acesso financeiro", async () => {

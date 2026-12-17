@@ -97,6 +97,9 @@ export default async function PaginaFinanceiro({
         titulo="Resumo financeiro"
         descricao={periodo ? "Títulos por vencimento e caixa pela data de lançamento." : "Consulte o mês selecionado ou crie um lançamento."}
         acoes={<>
+          {abrir("/contabilidade") && <Link href={`/contabilidade?mes=${mes}`} prefetch={false} className={btnSecundario}>
+            <IconeMenu nome="contabilidade" tamanho={16} /> Contabilidade
+          </Link>}
           {!periodo && <SeletorMes base="/financeiro" mes={mes} />}
           {podeConsolidar && <SeletorPeriodo base="/financeiro" periodo={periodo} diasExatos />}
         </>}

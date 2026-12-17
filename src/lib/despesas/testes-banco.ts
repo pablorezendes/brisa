@@ -12,6 +12,7 @@ export async function criarSchemaSinteticoDespesas(db: PrismaClient) {
       const padrao = typeof d === "boolean" ? ` DEFAULT ${d ? 1 : 0}` : typeof d === "number" ? ` DEFAULT ${d}` : typeof d === "string" ? ` DEFAULT '${d.replaceAll("'", "''")}'` : f.type === "DateTime" ? " DEFAULT CURRENT_TIMESTAMP" : "";
       return `"${f.name}" ${tipo}${f.isId ? " PRIMARY KEY" : ""}${f.isRequired ? " NOT NULL" : ""}${f.isUnique ? " UNIQUE" : ""}${padrao}`;
     });
+    if (m.primaryKey?.fields.length) colunas.push(`PRIMARY KEY (${m.primaryKey.fields.map(c => `"${c}"`).join(",")})`);
     for (const campos of m.uniqueFields) colunas.push(`UNIQUE (${campos.map(c => `"${c}"`).join(",")})`);
     return db.$executeRawUnsafe(`CREATE TABLE "${m.name}" (${colunas.join(",")})`);
   }));

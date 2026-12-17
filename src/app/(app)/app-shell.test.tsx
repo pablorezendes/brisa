@@ -23,6 +23,29 @@ beforeEach(() => {
   mocks.pathname.mockReturnValue("/financeiro");
 });
 
+describe("acesso direto à Contabilidade", () => {
+  it("destaca o módulo no menu com um link e identifica o destino atual", () => {
+    mocks.pathname.mockReturnValue("/contabilidade");
+    const admin = renderizar();
+    const nav = admin.slice(admin.indexOf("<nav "), admin.indexOf("</nav>"));
+    const pos = nav.indexOf('href="/contabilidade"');
+    expect(pos).toBeGreaterThan(nav.indexOf('id="submenu-financeiro"'));
+    expect(pos).toBeLessThan(nav.indexOf('id="submenu-cadastros"'));
+    const contador = renderizar({ perfil: "CONTABILIDADE" });
+    expect(contador.match(/href="\/contabilidade"/g)).toHaveLength(1);
+    expect(contador).toContain('aria-current="page"');
+    expect(contador).toContain('<span class="font-semibold text-[#25383b]">Contabilidade</span>');
+    expect(contador).not.toContain('id="submenu-financeiro"');
+    expect(contador).not.toContain('href="/financeiro/comissoes"');
+  });
+  it("oculta o módulo de outros perfis e do contador com carteira restrita", () => {
+    for (const perfil of ["FINANCEIRO", "OPERADOR", "SOCIO", "CONSULTA"]) {
+      expect(renderizar({ perfil, permissoesExtras: '["contabilidade.ver"]' })).not.toContain('href="/contabilidade"');
+    }
+    expect(renderizar({ perfil: "CONTABILIDADE", acessoGlobal: false })).not.toContain('href="/contabilidade"');
+  });
+});
+
 it("mantém cadastros e contratos sem o atalho para revisar e corrigir cadastros", () => {
   mocks.pathname.mockReturnValue("/cadastros");
   const html = renderizar();

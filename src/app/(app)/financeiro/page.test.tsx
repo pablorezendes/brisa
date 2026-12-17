@@ -77,6 +77,7 @@ describe("resumo financeiro", () => {
     expect(html).toContain('href="/financeiro/contas-a-pagar?mes=2026-10"');
     expect(html).toContain('href="/caixa?mes=2026-10"');
     expect(html).toContain('href="/executivo?mes=2026-10"');
+    expect(html).toContain('href="/contabilidade?mes=2026-10"');
     expect(html).toContain('href="/recebimentos?mes=2026-10&amp;vencidos=1"');
     expect(html).toContain('href="/financeiro?mes=2026-09"');
     expect(html).toContain('href="/financeiro?mes=2026-11"');
@@ -140,6 +141,7 @@ describe("resumo financeiro", () => {
     expect(html).not.toContain('href="/financeiro/importacoes"');
     expect(html).not.toContain('href="/financeiro/notas-fiscais"');
     expect(html).not.toContain('href="/financeiro/automacoes"');
+    expect(html).not.toContain('href="/contabilidade');
   });
 
   it("não oferece links de caixa quando a capacidade foi revogada", async () => {

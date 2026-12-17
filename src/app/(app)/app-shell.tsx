@@ -59,6 +59,7 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
           { tipo: "link", href: "/financeiro/notas-fiscais", rotulo: "Notas de serviço", icone: "notas-fiscais", perfis: ["ADMINISTRADOR"], grupo: "banco", exceto: ["/financeiro/notas-fiscais/configuracao"] },
         ],
       },
+      { tipo: "link", href: "/contabilidade", rotulo: "Contabilidade", icone: "contabilidade" },
       {
         tipo: "modulo",
         id: "cadastros",

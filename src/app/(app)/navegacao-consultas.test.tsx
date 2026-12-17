@@ -96,8 +96,15 @@ describe("navegação em Minha carteira", () => {
     const html = renderToStaticMarkup(await Carteira({ searchParams: Promise.resolve({ aba: "financeiro", mes: "2026-12" }) }));
     expect(html).toContain('type="month"');
     expect(html).toContain('href="/carteira/exportar?mes=2026-12"');
+    expect(html).toContain('href="/contabilidade?mes=2026-12"');
     expect(html).not.toContain('href="/financeiro');
     expect(renderToStaticMarkup(await Ajuda())).not.toContain("+ Novo");
+  });
+
+  it("oculta o acesso aos livros na ajuda e carteira com bloqueios de escopo", async () => {
+    usarPerfil("CONTABILIDADE", { regrasAcesso: [{ tipo: "PESSOA", recursoId: "privada", efeito: "BLOQUEAR" }] });
+    expect(renderToStaticMarkup(await Carteira(periodo))).not.toContain('href="/contabilidade');
+    expect(renderToStaticMarkup(await Ajuda())).not.toContain('href="/contabilidade');
   });
 
   it("não consulta registros nem oferece atalhos sem acesso à carteira", async () => {

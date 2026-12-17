@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { gerarHashSenha } from "../auth";
-import { montarPolitica, PERMISSOES_ACESSO, PERFIS_ACESSO, TIPOS_ESCOPO, type PermissaoAcesso, type TipoEscopo } from "./politica";
+import { montarPolitica, permissaoCompativelComPerfil, PERMISSOES_ACESSO, PERFIS_ACESSO, TIPOS_ESCOPO, type PermissaoAcesso, type TipoEscopo } from "./politica";
 
 export class ErroGestaoAcesso extends Error {
   constructor(public readonly codigo: string, mensagem: string) { super(mensagem); }
@@ -38,7 +38,8 @@ function senhaValida(senha: string) {
 function permissoesValidas(permissoes: string[], perfil?: string): PermissaoAcesso[] {
   if (!Array.isArray(permissoes) || permissoes.length > 100 || permissoes.some(p => typeof p !== "string" || !Object.hasOwn(PERMISSOES_ACESSO, p))) negar("PERMISSAO_INVALIDA", "Há uma permissão desconhecida na configuração.");
   if (permissoes.some(p => ["comissoes.ver", "acessos.gerenciar", "integracoes.gerenciar"].includes(p))) negar("PERMISSAO_RESTRITA", "Comissões, gestão de acessos e gestão de integrações são exclusivas de administradores.");
-  if (perfil && ["SOCIO", "CONTABILIDADE", "CONSULTA"].includes(perfil) && permissoes.some(p => !p.endsWith(".ver") && p !== "relatorios.exportar" && p !== "cadastros.sensiveis")) negar("SOMENTE_LEITURA", "Sócios, contabilidade e consulta não podem receber permissões de alteração.");
+  if (perfil && permissoes.some(p => p.startsWith("contabilidade.") && !permissaoCompativelComPerfil(perfil, p))) negar("PERMISSAO_RESTRITA", "Use a função-base Contabilidade para liberar permissões contábeis.");
+  if (perfil && permissoes.some(p => !permissaoCompativelComPerfil(perfil, p))) negar("SOMENTE_LEITURA", "Este perfil não permite alterações operacionais. O contador pode receber permissão para alterar somente os livros contábeis.");
   return [...new Set(permissoes)].sort() as PermissaoAcesso[];
 }
 async function exigirAdministrador(tx: Prisma.TransactionClient, ator: AtorGestao) {
@@ -83,7 +84,11 @@ export async function gerirAcesso(db: PrismaClient, ator: AtorGestao, comando: C
       if (!/^[a-z0-9][a-z0-9._@-]+$/.test(login)) negar("LOGIN_INVALIDO", "Use letras sem acento, números, ponto, hífen, @ ou sublinhado no login.");
       const perfil = perfilValido(comando.perfil);
       if (await tx.usuario.findUnique({ where: { usuario: login }, select: { id: true } })) negar("LOGIN_EXISTENTE", "Este login já está em uso. Escolha outro ou edite o usuário existente.");
-      const novo = await tx.usuario.create({ data: { nome, usuario: login, senhaHash: gerarHashSenha(senhaValida(comando.senha)), perfil, acessoGlobal: perfil === "ADMINISTRADOR" }, select: selecaoUsuario });
+      const novo = await tx.usuario.create({ data: {
+        nome, usuario: login, senhaHash: gerarHashSenha(senhaValida(comando.senha)), perfil, acessoGlobal: perfil === "ADMINISTRADOR",
+        // O escritório começa somente com os livros que o administrador vincular.
+        permissoesNegadas: perfil === "CONTABILIDADE" ? JSON.stringify(["carteira.ver"]) : "[]",
+      }, select: selecaoUsuario });
       await registrar(comando.acao, novo.id, {}, novo);
       return { usuarioId: novo.id };
     }

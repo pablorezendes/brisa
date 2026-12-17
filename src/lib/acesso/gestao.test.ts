@@ -40,6 +40,12 @@ afterEach(async () => {
 });
 
 describe("gestão transacional de acessos", () => {
+  it("novo contador começa sem carteira global nem autorização para alterar os livros", async () => {
+    const criado = await gerirAcesso(db, ator, { ...confirmado, acao: "CRIAR_USUARIO", nome: "Contador", login: "escritorio", senha:"Senha-de-teste-segura", perfil:"CONTABILIDADE" });
+    expect(await db.usuario.findUniqueOrThrow({ where: { id: criado.usuarioId } })).toMatchObject({
+      acessoGlobal:false, permissoesNegadas:'["carteira.ver"]', permissoesExtras:"[]",
+    });
+  });
   it("cria usuário sem carteira liberada e sem segredo no evento", async () => {
     const senha = "Senha-de-teste-super-secreta";
     const criado = await gerirAcesso(db, ator, { ...confirmado, acao: "CRIAR_USUARIO", nome: "Nova pessoa", login: "Pessoa.Teste", senha, perfil: "CONSULTA" });
@@ -154,6 +160,23 @@ describe("gestão transacional de acessos", () => {
     expect(u).toMatchObject({ acessoVersao: 3, sessaoVersao: 2, papelAcessoId: resultado.papelId });
     await expect(gerirAcesso(db, ator, novaFuncao({ papelId: resultado.papelId!, versao: 1 }))).rejects.toMatchObject({ codigo: "VERSAO_ALTERADA" });
     await expect(gerirAcesso(db, ator, salvar({ versao: 3, papelAcessoId: resultado.papelId! }))).rejects.toMatchObject({ codigo: "FUNCAO_INATIVA" });
+  });
+
+  it("permite o fechamento pelo contador sem liberar alterações financeiras", async () => {
+    const permissoesExtras = ["contabilidade.editar", "contabilidade.fechar"];
+    await gerirAcesso(db, ator, salvar({ perfil: "CONTABILIDADE", acessoGlobal: true, permissoesExtras }));
+    const dados = await consultarGestaoAcessos(db, ator, { usuarioId: "alvo" });
+    expect(dados.politica?.permissoes).toEqual(expect.arrayContaining(permissoesExtras));
+    expect(dados.politica?.permissoes).not.toContain("caixa.editar");
+    await expect(gerirAcesso(db, ator, salvar({ versao: 2, perfil: "FINANCEIRO", permissoesExtras }))).rejects.toMatchObject({ codigo: "PERMISSAO_RESTRITA" });
+  });
+
+  it("limita a função personalizada com permissões contábeis ao perfil correspondente", async () => {
+    const resultado = await gerirAcesso(db, ator, novaFuncao({ permissoes: ["financeiro.ver", "contabilidade.ver", "contabilidade.editar"] }));
+    await expect(gerirAcesso(db, ator, salvar({ papelAcessoId: resultado.papelId! }))).rejects.toMatchObject({ codigo: "PERMISSAO_RESTRITA" });
+    await gerirAcesso(db, ator, salvar({ perfil: "CONTABILIDADE", papelAcessoId: resultado.papelId! }));
+    const dados = await consultarGestaoAcessos(db, ator, { usuarioId: "alvo" });
+    expect(dados.politica?.permissoes).toContain("contabilidade.editar");
   });
 
   it("função não contorna perfil contabilidade, nem ao editar usuários já associados", async () => {

@@ -58,6 +58,90 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Livro compartilhado, separado do operacional. Uma origem só pode ter um titular.
+model EmpresaContabil {
+  id         String @id @default(uuid())
+  cnpj       String @unique
+  nome       String
+  inicio     String
+  criadoEm   DateTime @default(now())
+  acessos    AcessoContabil[]
+  contas     ContaContabil[]
+  origens    OrigemContabil[]
+  partidas   PartidaContabil[]
+  periodos   PeriodoContabil[]
+  eventos    EventoContabil[]
+}
+
+model AcessoContabil {
+  empresaId String
+  usuarioId String
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@id([empresaId,usuarioId])
+  @@index([usuarioId])
+}
+
+model ContaContabil {
+  empresaId String
+  codigo String
+  nome String
+  grupo String
+  ativa Boolean @default(true)
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@id([empresaId,codigo])
+}
+
+model OrigemContabil {
+  grupo String @id
+  empresaId String
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@index([empresaId])
+}
+
+model PartidaContabil {
+  chave String @id
+  empresaId String
+  mes String
+  data String
+  origem String
+  referencia String
+  historico String
+  centro String
+  debito String
+  credito String
+  valor Int
+  grupo String?
+  assinatura String?
+  estornoDe String? @unique
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@index([empresaId,mes])
+  @@index([grupo])
+}
+
+model PeriodoContabil {
+  empresaId String
+  mes String
+  fechado Boolean @default(false)
+  assinatura String
+  fotografia String
+  atualizadoEm DateTime @updatedAt
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@id([empresaId,mes])
+}
+
+model EventoContabil {
+  id String @id @default(uuid())
+  empresaId String
+  mes String
+  usuarioId String
+  acao String
+  detalhe String
+  dados String
+  criadoEm DateTime @default(now())
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@index([empresaId,mes,criadoEm])
+}
+
 // Decisões locais duráveis: sync pode atualizar snapshots, nunca estes estados.
 model RecursoGovernado {
   id             String   @id @default(uuid())

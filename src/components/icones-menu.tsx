@@ -11,6 +11,7 @@ export type IconeMenuNome =
   | "executivo"
   | "cadastros"
   | "financeiro"
+  | "contabilidade"
   | "temporada"
   | "analises"
   | "relatorios"
@@ -47,6 +48,12 @@ export type IconeMenuNome =
   | "sair";
 
 const DESENHOS: Record<IconeMenuNome, ReactNode> = {
+  contabilidade: (
+    <>
+      <path d="M6 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 16a2 2 0 0 1 2-2h14M8 3v14" />
+      <path d="M11 7h6m-6 4h6" />
+    </>
+  ),
   mensagens: (
     <>
       <path d="M4 4h16v12H9l-5 4V4Z" />

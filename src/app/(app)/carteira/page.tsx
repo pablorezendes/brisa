@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { acessoAtual } from "@/lib/acesso/servidor";
-import { navegacaoAcesso, pode } from "@/lib/acesso/politica";
+import { navegacaoAcesso, pode, podeVerContabilidade } from "@/lib/acesso/politica";
 import { destinoDisponivel } from "@/lib/interface/atalhos-operacao";
 import { normalizar } from "@/lib/dominio/normalizacao";
 import { consultarCarteira } from "@/lib/acesso/carteira";
 import { consultarResumoRateios } from "@/lib/consultas/rateios";
 import { prisma } from "@/lib/db";
-import { Card, PageHeader, Dinheiro, Sigilo, btnSecundario, inputBase } from "@/components/ui";
+import { Card, PageHeader, Dinheiro, Sigilo, btnPrimario, btnSecundario, inputBase } from "@/components/ui";
 
 export default async function CarteiraPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const acesso = await acessoAtual();
@@ -48,6 +48,8 @@ export default async function CarteiraPage({ searchParams }: { searchParams: Pro
   return <>
     <PageHeader titulo="Minha carteira" descricao="Esta área é somente para consulta. Escolha uma seção para ver os dados liberados para você."
       acoes={<>
+        {acesso.perfil === "CONTABILIDADE" && podeVerContabilidade(acesso) &&
+          <Link className={btnPrimario} prefetch={false} href={`/contabilidade?mes=${mes}`}>Abrir Contabilidade</Link>}
         {podeAbrir && <Link className={btnSecundario} prefetch={false} href={porMes ? `/financeiro?mes=${mes}` : destino}>Abrir {porMes ? "Financeiro" : aba === "contratos" ? "Contratos" : "Cadastros"}</Link>}
         {aba === "financeiro" && pode(acesso, "relatorios.exportar") && <a className={btnSecundario} href={`/carteira/exportar?mes=${mes}`}>Exportar financeiro do mês inteiro</a>}
       </>} />

@@ -1,6 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { carteiraIrrestrita, montarPolitica, navegacaoAcesso, permitidoRecurso, pode, podeAbrirRota, podeNavegar, type DadosPolitica } from "./politica";
+import { carteiraIrrestrita, montarPolitica, navegacaoAcesso, permitidoRecurso, pode, podeAbrirRota, podeNavegar, podeVerContabilidade, podeEditarContabilidade, podeFecharContabilidade, podeExportarContabilidade, type DadosPolitica } from "./politica";
 const usuario = (u: Partial<DadosPolitica> = {}): DadosPolitica => ({ id: "u", perfil: "FINANCEIRO", ativo: true, acessoGlobal: false, permissoesExtras: "[]", permissoesNegadas: "[]", regrasAcesso: [], ...u });
+describe("livros contábeis", () => {
+  const conta = (dados: Partial<DadosPolitica> = {}) => montarPolitica(usuario({ perfil: "CONTABILIDADE", acessoGlobal: true, ...dados }));
+  const todas = '["financeiro.ver","contabilidade.ver","contabilidade.editar","contabilidade.fechar","relatorios.exportar","caixa.editar","recebimentos.editar","comissoes.ver"]';
+  const capacidades = (p: ReturnType<typeof conta>) => [
+    podeVerContabilidade(p), podeEditarContabilidade(p), podeFecharContabilidade(p), podeExportarContabilidade(p),
+  ];
+  it("administrador pode gerir os livros e contador inicia com consulta e exportação", () => {
+    expect(capacidades(conta({ perfil: "ADMINISTRADOR", acessoGlobal: false }))).toEqual([true,true,true,true]);
+    expect(capacidades(conta())).toEqual([true,false,false,true]);
+    expect(podeAbrirRota(conta(), "/contabilidade")).toBe(true);
+    expect(podeNavegar(navegacaoAcesso(conta()), "/contabilidade")).toBe(true);
+  });
+  it.each([true,false])("permite limitar um contador aos livros, sem acesso aos cadastros (global %s)", acessoGlobal => {
+    const p = conta({ acessoGlobal, permissoesNegadas: '["carteira.ver"]' });
+    expect(capacidades(p)).toEqual([true,false,false,true]);
+    expect(podeAbrirRota(p, "/carteira")).toBe(false);
+    expect(podeNavegar(navegacaoAcesso(p), "/carteira")).toBe(false);
+    expect(podeAbrirRota(p, "/contabilidade")).toBe(true);
+  });
+  it("classificação, fechamento e exportação são permissões independentes com requisitos", () => {
+    expect(capacidades(conta({ permissoesExtras: '["contabilidade.editar"]' }))).toEqual([true,true,false,true]);
+    expect(capacidades(conta({ permissoesExtras: '["contabilidade.fechar"]' }))).toEqual([true,false,false,true]);
+    expect(capacidades(conta({ permissoesExtras: todas, permissoesNegadas: '["contabilidade.editar","relatorios.exportar"]' }))).toEqual([true,false,false,false]);
+    expect(capacidades(conta({ permissoesExtras: todas, permissoesNegadas: '["contabilidade.fechar"]' }))).toEqual([true,true,false,true]);
+  });
+  it("a função do contador não abre atalhos financeiros nem permite alterar pagamentos", () => {
+    const p = conta({ papelAcesso: { ativo: true, permissoes: todas } });
+    expect(capacidades(p)).toEqual([true,true,true,true]);
+    for (const permissao of ["caixa.editar","recebimentos.editar","comissoes.ver"]) expect(pode(p, permissao)).toBe(false);
+    for (const rota of ["/financeiro","/caixa","/recebimentos","/financeiro/comissoes","/financeiro/contas-a-pagar"]) {
+      expect(podeAbrirRota(p, rota)).toBe(false);
+      expect(podeNavegar(navegacaoAcesso(p), rota)).toBe(false);
+    }
+  });
+  it.each([
+    { perfil: "SOCIO" }, { perfil: "CONSULTA" }, { perfil: "FINANCEIRO" }, { perfil: "OPERADOR" },
+    { acessoGlobal:false, permissoesNegadas:'["carteira.ver"]', regrasAcesso:[{tipo:"UNIDADE",recursoId:"imovel",efeito:"BLOQUEAR"}] },
+    { ativo: false }, { acessoGlobal: false },
+    { papelAcesso: { ativo: false, permissoes: todas } },
+    { permissoesNegadas: '["contabilidade.ver"]' }, { permissoesNegadas: '["financeiro.ver"]' },
+    { regrasAcesso: [{ tipo: "EMPREENDIMENTO", recursoId: "edificio", efeito: "BLOQUEAR" }] },
+  ])("nega inclusive URL direta quando perfil, função ou carteira não autorizam %#", dados => {
+    const p = conta({ ...dados, permissoesExtras: todas });
+    expect(capacidades(p)).toEqual([false,false,false,false]);
+    for (const rota of ["/contabilidade","/contabilidade/livros"]) {
+      expect(podeAbrirRota(p, rota)).toBe(false);
+      expect(podeNavegar(navegacaoAcesso(p), rota)).toBe(false);
+    }
+  });
+});
 describe("permissões e navegação", () => {
   it("fornecedores exige acesso sensível e carteira global também na navegação", () => {
     const rota = "/cadastros/fornecedores";
