@@ -14,6 +14,7 @@ type Props = {
   admin: boolean;
   empresa: string;
   identificacao?: string;
+  buscaInicial?: string;
   mes: string;
   versao: string;
   acao: (dados: FormData) => Promise<void>;
@@ -150,13 +151,13 @@ function Confirmacao({ itens, contas, empresa, identificacao, mes, modo, versao,
 export function FilaContabil(props: Props) {
   if (props.modo === "distribuir" && !props.admin) return null;
   // Uma mudança na base invalida a seleção anterior, inclusive após salvar o lote.
-  return <Fila key={[props.empresa, props.mes, props.modo, props.versao, props.editavel, props.admin].join(":")} {...props} />;
+  return <Fila key={[props.empresa, props.mes, props.modo, props.versao, props.editavel, props.admin,props.buscaInicial].join(":")} {...props} />;
 }
 
 function Fila(props: Props) {
   const { itens, modo, contas, editavel, admin } = props;
   const distribuir = modo === "distribuir";
-  const [filtros, setFiltros] = useState({ ...filtrosBase, situacao: distribuir ? "" : "pendentes" });
+  const [filtros, setFiltros] = useState({ ...filtrosBase, busca:distribuir ? props.buscaInicial??"" : "", situacao: distribuir ? "" : "pendentes" });
   const [pagina, setPagina] = useState(1);
   const [selecao, setSelecao] = useState(new Set<string>());
   const [comando, setComando] = useState<Comando | null>(null);

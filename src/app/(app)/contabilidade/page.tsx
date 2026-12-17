@@ -11,12 +11,14 @@ import { formatarCnpj } from "@/lib/contabilidade/tipos";
 import { livros, type Livro } from "@/lib/contabilidade/livros";
 import { Card, PageHeader, btnSecundario, btnPrimario, inputBase } from "@/components/ui";
 import { FilaContabil } from "@/components/fila-contabil";
+import { DistribuicaoCnpj } from "@/components/distribuicao-cnpj";
+import { painelDistribuicao } from "@/lib/contabilidade/distribuicao";
 import { LivroContabil } from "@/components/livro-contabil";
 import { salvarContabil } from "./actions";
 import { Cadastro, Campos, Configurar, Fechar, Ajustes } from "./formularios";
 
 export const metadata={title:"Contabilidade — Brisa"};
-const abas={distribuir:"Distribuir",classificar:"Classificar",ajustes:"Ajustes",livros:"Livros e relatórios",fechar:"Fechamento",configurar:"Configuração"};
+const abas={grupos:"Distribuir por grupo",distribuir:"Distribuir",classificar:"Classificar",ajustes:"Ajustes",livros:"Livros e relatórios",fechar:"Fechamento",configurar:"Configuração"};
 const relatorios={diario:"Diário",razao:"Razão",balancete:"Balancete",dre:"DRE",balanco:"Balanço patrimonial"};
 type Aba=keyof typeof abas;
 const faixas="flex flex-wrap items-end justify-between gap-3";
@@ -55,10 +57,25 @@ export default async function Contabilidade({searchParams}:{searchParams:Params}
     </div>;
   }
   const mes=mesSolicitado<ep.inicio?ep.inicio:mesSolicitado;
+  const href=(a:Aba,extra:Record<string,string>={})=>"/contabilidade?"+new URLSearchParams({empresa:ep.id,mes,aba:a,...extra});
+  if(ler("aba")==="grupos"){
+    if(!admin||!podeEditarContabilidade(p))notFound();
+    const painel=await prisma.$transaction(tx=>painelDistribuicao(tx),{timeout:45000});
+    return <div className="space-y-4">
+      <PageHeader titulo="Contabilidade" descricao="Distribua os lançamentos de todas as competências por CNPJ."/>
+      {aviso}
+      <Card className="overflow-hidden">
+        <nav aria-label="Contabilidade" className="flex flex-wrap gap-1 p-2">
+          {(Object.keys(abas) as Aba[]).map(a=><Link prefetch={false} href={href(a)} key={a} className={abaLink(a==="grupos")} aria-current={a==="grupos"?"page":undefined}>{abas[a]}</Link>)}
+        </nav>
+      </Card>
+      <DistribuicaoCnpj key={painel.versao} painel={painel} empresas={empresas} empresa={ep.id} mes={mes} acao={salvarContabil}/>
+    </div>;
+  }
   const e=await prisma.$transaction(tx=>consultar(tx,p,ep.id,mes),{timeout:45000});
   const aba:Aba=Object.hasOwn(abas,ler("aba"))?ler("aba") as Aba:e.fechado?"livros":admin&&e.distribuir.length?"distribuir":"classificar";
   if(aba==="distribuir"&&!admin)notFound();
-  const href=(a:Aba,extra:Record<string,string>={})=>"/contabilidade?"+new URLSearchParams({empresa:ep.id,mes,aba:a,...extra});
+  const referencia=aba==="distribuir"?ler("referencia").slice(0,60):"";
   const livro:Livro=Object.hasOwn(relatorios,ler("livro"))?ler("livro") as Livro:"diario";
   const conta=livro==="razao"&&e.contas.some(c=>c.codigo===ler("conta"))?ler("conta"):"";
   const editar=podeEditarContabilidade(p)&&!e.fechado&&!e.restricao;
@@ -84,6 +101,7 @@ export default async function Contabilidade({searchParams}:{searchParams:Params}
           </label>
           <label>Competência<input className={inputBase+" mt-1 block w-full"} name="mes" type="month" required defaultValue={mes}/></label>
           <input type="hidden" name="aba" value={aba}/><input type="hidden" name="livro" value={livro}/>
+          {referencia&&<input type="hidden" name="referencia" value={referencia}/>}
           <button className={btnSecundario}>Abrir mês</button>
         </form>
         <div className="flex flex-col gap-1 text-[13px]">
@@ -92,7 +110,7 @@ export default async function Contabilidade({searchParams}:{searchParams:Params}
         </div>
       </div>
       <nav aria-label="Contabilidade" className="flex flex-wrap gap-1 border-t border-contorno p-2">
-        {(Object.keys(abas) as Aba[]).filter(a=>a!=="distribuir"||admin).map(a=>{
+        {(Object.keys(abas) as Aba[]).filter(a=>a==="grupos"?admin&&podeEditarContabilidade(p):a!=="distribuir"||admin).map(a=>{
           const n=a==="classificar"?e.pendentes:a==="distribuir"?e.distribuir.length:0;
           return <Link prefetch={false} href={href(a)} key={a} className={abaLink(a===aba)} aria-current={a===aba?"page":undefined}>{a==="configurar"&&!admin?"Plano de contas":abas[a]}
             {!e.fechado&&n>0&&<span className="rounded-full bg-black/10 px-2 text-xs">{n}</span>}</Link>;
@@ -111,7 +129,10 @@ export default async function Contabilidade({searchParams}:{searchParams:Params}
           <div className="min-w-0 max-w-4xl"><h2 className="text-base font-bold">{aba==="distribuir"?"Quais registros pertencem a "+ep.nome+"?":"Classificação de "+ep.nome}</h2>
             <p className={dica}>{aba==="distribuir"?"Aqui estão os itens sem CNPJ. O título, seus rateios e as baixas comprovadas ficam juntos, inclusive em outros meses. Revise a empresa antes de atribuir.":"Selecione registros semelhantes e escolha o débito e o crédito. Revise as sugestões de pagamentos vinculados e as classificações de meses anteriores."}</p>
           </div>
-          {aba==="distribuir"?<Link className={btnSecundario} href={href("classificar")}>Ver itens da empresa →</Link>:<Link className={btnSecundario} href={href("livros")}>Conferir Diário →</Link>}
+          {aba==="distribuir"?<div className="flex flex-wrap gap-2">
+            {editar&&<Link prefetch={false} className={btnPrimario} href={href("grupos")}>Distribuir por grupo</Link>}
+            <Link className={btnSecundario} href={href("classificar")}>Ver itens da empresa →</Link>
+          </div>:<Link className={btnSecundario} href={href("livros")}>Conferir Diário →</Link>}
         </div>
         {aba==="classificar"&&e.faltaDistribuir&&!e.distribuicaoPendente&&!e.fechado&&<p className="rounded-lg bg-amber-50 p-3 text-[13px] text-amber-900">O administrador ainda precisa concluir a distribuição deste mês. {admin&&<Link href={href("distribuir")} className={botao}>Distribuir agora</Link>}</p>}
         {aba==="classificar"&&e.orfas.length>0&&<Card className="p-4" nivel="atencao">
@@ -122,7 +143,7 @@ export default async function Contabilidade({searchParams}:{searchParams:Params}
             <button className={btnSecundario} name="item" value={o.chave}>Retirar classificação antiga</button>
           </form>)}
         </Card>}
-        <FilaContabil key={aba+e.versao} modo={aba} empresa={ep.id} identificacao={ep.nome+" · "+formatarCnpj(ep.cnpj)} contas={e.contas} admin={admin} mes={mes} versao={e.versao} acao={salvarContabil} editavel={editar} itens={aba==="distribuir"?e.distribuir:e.fila}/>
+        <FilaContabil key={aba+e.versao} buscaInicial={referencia} modo={aba} empresa={ep.id} identificacao={ep.nome+" · "+formatarCnpj(ep.cnpj)} contas={e.contas} admin={admin} mes={mes} versao={e.versao} acao={salvarContabil} editavel={editar} itens={aba==="distribuir"?e.distribuir:e.fila}/>
       </>}
       {aba==="ajustes"&&<Ajustes e={e} mes={mes} editar={editar}/>}
       {aba==="fechar"&&<Fechar e={e} mes={mes} permitir={podeFecharContabilidade(p)} nomes={new Map(nomes.map(n=>[n.id,n.nome]))}/>}

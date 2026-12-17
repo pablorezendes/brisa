@@ -6,6 +6,7 @@ import { consultar, politicaAtual } from "./consulta";
 import { assinatura, cnpjValido, grupo, hash, iniciais, mesHoje, periodo, texto, validar, validarContas, valorEmCentavos } from "./dominio";
 import { GRUPOS, type Conta } from "./tipos";
 import { livros } from "./livros";
+import { alterarDistribuicao, gravarVinculos } from "./distribuicao";
 
 const semAcesso="Seu acesso não permite esta operação.";
 const desatualizado="Os dados mudaram. Atualize a tela antes de confirmar.";
@@ -41,6 +42,12 @@ export async function executarContabilidade(db:PrismaClient,usuarioId:string,for
       return registrar(permitir?"Acesso do contador liberado.":"Acesso do contador revogado.",{usuario:alvo});
     }
     validar(podeEditarContabilidade(p),semAcesso);
+    if(cmd==="salvarRegras"||cmd==="desativarRegra"){
+      validar(admin,semAcesso);
+      validar(await tx.empresaContabil.count({where:{id:empresaId}}),semAcesso);
+      const detalhe=await alterarDistribuicao(tx,usuarioId,mes,campo);
+      return {empresaId,mes,detalhe};
+    }
     const e=await consultar(tx,p,empresaId,mes);
     validar(e.versao===campo("versao"),desatualizado);
     validar(!e.restricao,"Peça ao administrador que revise a mudança de origem.");
@@ -123,10 +130,12 @@ export async function executarContabilidade(db:PrismaClient,usuarioId:string,for
           validar(!anteriores.some(f=>f.data.slice(0,7)>=e.empresa.inicio&&origens.has(grupo(f))),"O grupo pertence também a um mês fechado. Reabra-o primeiro.");
         }
         await tx.origemContabil.createMany({data:grupos.map(grupo=>({grupo,empresaId}))});
+        await tx.excecaoDistribuicaoContabil.deleteMany({where:{grupo:{in:grupos}}});
       }else {
         validar(![...e.desta.values()].some(f=>e.fechadosSet.has(f.data.slice(0,7))&&origens.has(grupo(f))),"Este grupo pertence a um mês fechado.");
         const r=await tx.origemContabil.deleteMany({where:{grupo:{in:grupos},empresaId}});
-        validar(r.count===grupos.length,desatualizado);
+        validar(r.count===grupos.filter(g=>!e.automaticos.has(g)).length,desatualizado);
+        await tx.excecaoDistribuicaoContabil.createMany({data:grupos.map(grupo=>({grupo,usuarioId}))});
       }
       return registrar(cmd==="atribuir"?"Vínculos com a empresa salvos.":"Grupo devolvido à distribuição.",{grupos,ids});
     }
@@ -151,6 +160,13 @@ export async function executarContabilidade(db:PrismaClient,usuarioId:string,for
       return {chave:k,empresaId,mes,data:f.data,origem:f.origem,referencia:f.referencia,historico:f.historico||f.categoria||f.tipo,centro:f.centro,
         grupo:grupo(f),assinatura:assinatura(f),debito,credito,valor:f.valor};
     });
+    const fixar=[...new Set(novas.map(n=>n.grupo))].flatMap(g=>{
+      const v=e.automaticos.get(g);
+      if(!v)return [];
+      validar(v.empresaId===empresaId,desatualizado);
+      return [v];
+    });
+    await gravarVinculos(tx,fixar);
     if(antigos.length)await tx.partidaContabil.deleteMany({where:{empresaId,mes,chave:{in:ids},assinatura:{not:null}}});
     await tx.partidaContabil.createMany({data:novas});
     return registrar(novas.length+(novas.length===1?" partida classificada.":" partidas classificadas."),{antigos,novas});

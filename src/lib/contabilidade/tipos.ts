@@ -19,3 +19,12 @@ export type ItemFila = {
   valor:number; conta:string; centro:string; sugestao?:[string,string]; confirmado:boolean;
   alterado:boolean; sugerida:boolean; grupo:string; devolucaoBloqueada?:boolean;
 };
+export type PainelDistribuicao = {
+  versao: string;
+  grupos: {
+    id:string; empreendimento:string; categoria:string; pelaCategoria?:boolean; quantidade:number;
+    inicio:string; fim:string; exemplos:string[]; permitidas:string[];
+  }[];
+  regras: {id:string; empreendimento:string; categoria:string; pelaCategoria?:boolean; empresaId:string; quantidade:number}[];
+  excecoes: {motivo:string; quantidade:number; mes:string; referencia:string}[];
+};

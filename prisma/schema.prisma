@@ -68,6 +68,7 @@ model EmpresaContabil {
   acessos    AcessoContabil[]
   contas     ContaContabil[]
   origens    OrigemContabil[]
+  regras     RegraDistribuicaoContabil[]
   partidas   PartidaContabil[]
   periodos   PeriodoContabil[]
   eventos    EventoContabil[]
@@ -94,8 +95,29 @@ model ContaContabil {
 model OrigemContabil {
   grupo String @id
   empresaId String
+  regraId String?
   empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   @@index([empresaId])
+}
+
+// Uma combinação nunca pode apontar simultaneamente para dois livros.
+// O vínculo gravado sobrevive à desativação da regra que o originou.
+model RegraDistribuicaoContabil {
+  id String @id
+  empresaId String
+  empreendimento String
+  pelaCategoria Boolean @default(false)
+  categoria String
+  usuarioId String
+  criadoEm DateTime @default(now())
+  empresa EmpresaContabil @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  @@index([empresaId])
+}
+
+model ExcecaoDistribuicaoContabil {
+  grupo String @id
+  usuarioId String
+  criadoEm DateTime @default(now())
 }
 
 model PartidaContabil {

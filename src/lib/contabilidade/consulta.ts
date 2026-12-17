@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { montarPolitica, podeVerContabilidade, type PoliticaAcesso } from "../acesso/politica";
 import { contemComissaoRestrita } from "../despesas/sigilo";
-import { lerFatos } from "./fontes";
+import { fatosDoLivro } from "./distribuicao";
 import { assinatura, chave, grupo, hash, paraLivro, periodo, proximo, sugerir, validar } from "./dominio";
 import { GRUPOS, type Conta, type Fato, type ItemFila, type Partida } from "./tipos";
 
@@ -33,12 +33,12 @@ export async function consultar(tx:Tx,p:PoliticaAcesso,empresaId:string,mes:stri
   validar(empresa,"Empresa não autorizada.");
   validar(mes>=empresa.inicio,"O período é anterior ao início deste livro.");
   const admin=p.perfil==="ADMINISTRADOR";
-  const [plano,donos,partidas,fechados,fatos,eventos]=await Promise.all([
+  const [plano,donos,partidas,fechados,{fatos,automaticos},eventos]=await Promise.all([
     tx.contaContabil.findMany({where:{empresaId},orderBy:{codigo:"asc"},select:{codigo:true,nome:true,grupo:true,ativa:true}}),
     tx.origemContabil.findMany({select:{grupo:true,empresaId:true}}),
     tx.partidaContabil.findMany({where:{empresaId},orderBy:[{data:"asc"},{chave:"asc"}]}),
     tx.periodoContabil.findMany({where:{empresaId,fechado:true},orderBy:{mes:"asc"},select:{mes:true,assinatura:true,atualizadoEm:true}}),
-    lerFatos(tx,mes,new Set([empresa.cnpj])),
+    fatosDoLivro(tx,mes,empresa.cnpj),
     tx.eventoContabil.findMany({where:{empresaId,mes},orderBy:{criadoEm:"desc"},take:40,
       select:{id:true,acao:true,detalhe:true,criadoEm:true,usuarioId:true}}),
   ]);
@@ -47,6 +47,7 @@ export async function consultar(tx:Tx,p:PoliticaAcesso,empresaId:string,mes:stri
     return {...c,grupo:c.grupo as Conta["grupo"]};
   });
   const dono = new Map(donos.map(d=>[d.grupo,d.empresaId]));
+  for(const [g,v] of automaticos)dono.set(g,v.empresaId);
   const disponiveis = new Map<string,Fato>(), desta = new Map<string,Fato>();
   const gruposPorMes = new Map<string,string[]>();
   const antes = new Map<string,Partida|null>();
@@ -127,7 +128,7 @@ export async function consultar(tx:Tx,p:PoliticaAcesso,empresaId:string,mes:stri
   return {empresa,contas,distribuir,fila,fechado,ultimo,seguinte,divergente,restricao,versao,pendentes,
     faltaDistribuir:gruposMes.size>0||!!distribuicaoPendente,distribuicaoPendente, assinatura:selo(mes),confirmadas,manuais,estornadas,orfas,eventos,
     // Mapas internos de revalidação. A página passa somente os itens do CNPJ ao navegador.
-    desta,disponiveis,porId,fechadosSet};
+    desta,disponiveis,porId,fechadosSet,automaticos};
 }
 export type EstadoContabil=Awaited<ReturnType<typeof consultar>>;
 export function situacaoLivro(e:EstadoContabil,mes:string){

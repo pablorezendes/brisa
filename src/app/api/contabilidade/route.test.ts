@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   tx: {
     usuario: { findUnique: vi.fn() }, empresaContabil: { findMany: vi.fn() },
     contaContabil: { findMany: vi.fn() }, origemContabil: { findMany: vi.fn() },
+    regraDistribuicaoContabil: { count: vi.fn() },
     partidaContabil: { findMany: vi.fn() }, periodoContabil: { findMany: vi.fn() },
     eventoContabil: { findMany: vi.fn() },
   },
@@ -51,6 +52,7 @@ beforeEach(() => {
   tx.contaContabil.findMany.mockResolvedValue(iniciais);
   tx.partidaContabil.findMany.mockResolvedValue([partida]);
   tx.origemContabil.findMany.mockResolvedValue([]);
+  tx.regraDistribuicaoContabil.count.mockResolvedValue(0);
   tx.periodoContabil.findMany.mockResolvedValue([]);
   tx.eventoContabil.findMany.mockResolvedValue([]);
 });
