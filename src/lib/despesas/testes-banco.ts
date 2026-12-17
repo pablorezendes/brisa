@@ -4,7 +4,8 @@ import { Prisma, type PrismaClient } from "@prisma/client";
  * Nunca copia ou abre a base operacional. Usa o schema gerado, inclusive Bytes.
  */
 export async function criarSchemaSinteticoDespesas(db: PrismaClient) {
-  for (const m of Prisma.dmmf.datamodel.models) {
+  // Cria o modelo de teste em uma só transação, evitando uma gravação em disco por tabela.
+  await db.$transaction(Prisma.dmmf.datamodel.models.map(m => {
     const colunas = m.fields.filter(f => f.kind !== "object").map(f => {
       const tipo = ["Int", "BigInt", "Boolean"].includes(f.type) ? "INTEGER" : f.type === "Float" ? "REAL" : f.type === "DateTime" ? "DATETIME" : f.type === "Bytes" ? "BLOB" : "TEXT";
       const d = f.default;
@@ -12,6 +13,6 @@ export async function criarSchemaSinteticoDespesas(db: PrismaClient) {
       return `"${f.name}" ${tipo}${f.isId ? " PRIMARY KEY" : ""}${f.isRequired ? " NOT NULL" : ""}${f.isUnique ? " UNIQUE" : ""}${padrao}`;
     });
     for (const campos of m.uniqueFields) colunas.push(`UNIQUE (${campos.map(c => `"${c}"`).join(",")})`);
-    await db.$executeRawUnsafe(`CREATE TABLE "${m.name}" (${colunas.join(",")})`);
-  }
+    return db.$executeRawUnsafe(`CREATE TABLE "${m.name}" (${colunas.join(",")})`);
+  }));
 }

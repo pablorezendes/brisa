@@ -1,7 +1,7 @@
 import { podeNavegar, type NavegacaoAcesso, type PermissaoAcesso } from "@/lib/acesso/politica";
 import type { IconeMenuNome } from "@/components/icones-menu";
 
-const listasConsolidadas = ["/recebimentos", "/financeiro/contas-a-pagar", "/caixa", "/cadastros/base-unificada"];
+const listasConsolidadas = ["/recebimentos", "/financeiro/contas-a-pagar", "/caixa", "/caixa/fluxo", "/cadastros/base-unificada"];
 
 export function destinoDisponivel(acesso: NavegacaoAcesso, perfil: string, href: string) {
   if (!podeNavegar(acesso, href)) return false;

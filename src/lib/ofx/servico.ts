@@ -9,6 +9,16 @@ const contaSelect = { id: true, apelido: true, codigoBanco: true, agencia: true,
 type Conta = Prisma.ContaBancariaGetPayload<{ select: typeof contaSelect }>;
 const identidadeConta = (c: Conta) => hash([numero(c.codigoBanco), numero(c.agencia), numero(c.numero)]);
 const assinatura = (m: MovimentoOfx) => hash([m.chave, m.data, m.valor, m.contaId, m.descricao]);
+
+/** Um lançamento avulso só herda a conta de um vínculo confirmado e ainda vigente.
+ * Extratos sobrepostos devem apontar para a mesma conta e não geram novas linhas. */
+export function contaConciliada(m: MovimentoOfx, linha: Pick<OfxLinha, "movimentoHash" | "valor"> & {
+  itens: { extrato: { conta: Conta; contaHash: string } }[];
+}) {
+  if (m.contaId || m.contaIncompativel || m.valor !== linha.valor || assinatura(m) !== linha.movimentoHash) return null;
+  const id = linha.itens[0]?.extrato.conta.id;
+  return id && linha.itens.every(({extrato:e}) => e.conta.id === id && e.contaHash === identidadeConta(e.conta)) ? id : null;
+}
 const prazo = { maxWait: 5000, timeout: 20000 };
 
 export function podeConciliarOfx(p: PoliticaAcesso) {

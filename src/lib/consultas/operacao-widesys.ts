@@ -37,17 +37,18 @@ export async function saldosDaCaptura(
   lote: { id: string; capturadoEm: Date },
   fonte: Pick<LinhaEscopoAuditoria, "quarentena" | "somaFonte" | "somaAceita" | "quantidadeFonte">,
   janela: "ultimaCaptura" | "desdeInicio" = "ultimaCaptura",
+  db: Prisma.TransactionClient = prisma,
 ) {
   const origem = ORIGEM_CADASTROS_WIDESYS;
   if (fonte.quarentena > 0 || fonte.somaFonte !== fonte.somaAceita) return null;
   const ate = diaLocal.format(lote.capturadoEm);
   const [catalogo, anterior] = await Promise.all([
-    prisma.catalogoLegadoCaptura.findFirst({
+    db.catalogoLegadoCaptura.findFirst({
       where: { origem, status: "CONCLUIDO", itens: { some: { modulo: "contas" } } },
       orderBy: { capturadoEm: "desc" },
       select: { id: true, capturadoEm: true, _count: { select: { itens: { where: { modulo: "contas" } } } } },
     }),
-    janela === "desdeInicio" ? null : prisma.importacaoLegadoLote.findFirst({
+    janela === "desdeInicio" ? null : db.importacaoLegadoLote.findFirst({
       where: { origem, status: { in: ["CONCLUIDO", "QUARENTENA"] }, capturadoEm: { lt: lote.capturadoEm },
         itens: { some: { escopo: "MOVIMENTO" } } },
       orderBy: { capturadoEm: "desc" }, select: { capturadoEm: true },
@@ -55,11 +56,11 @@ export async function saldosDaCaptura(
   ]);
   if (!catalogo || diaLocal.format(catalogo.capturadoEm) !== ate) return null;
   const [contas, movimentos] = await Promise.all([
-    prisma.catalogoLegadoRegistro.findMany({
+    db.catalogoLegadoRegistro.findMany({
       where: { origem, modulo: "contas", ultimoItem: { capturaId: catalogo.id } },
       select: { legadoId: true, label: true, snapshot: true, status: true },
     }),
-    prisma.movimentoFinanceiroLegado.findMany({
+    db.movimentoFinanceiroLegado.findMany({
       where: { origem, ultimoItem: { loteId: lote.id }, statusImportacao: { not: "AUSENTE_NA_FONTE" } },
       select: { contaBancariaLegadoId: true, valor: true, dataMovimento: true, statusImportacao: true },
     }),

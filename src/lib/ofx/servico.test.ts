@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { montarPolitica } from "../acesso/politica";
 import { criarSchemaSinteticoDespesas } from "../despesas/testes-banco";
 import { movimentosParaConciliar, type MovimentoOfx } from "./movimentos";
-import { consultarOfx, decidirOfx, importarOfx, podeConciliarOfx } from "./servico";
+import { contaConciliada, consultarOfx, decidirOfx, importarOfx, podeConciliarOfx } from "./servico";
 
 vi.mock("server-only", () => ({}));
 vi.mock("./movimentos", async original => ({
@@ -159,6 +159,15 @@ describe("importação e conciliação OFX em SQLite", () => {
     await expect(decidirOfx(db, financeiro, { ...op, confirmarConta: true })).rejects.toThrow("mudou");
     await decidirOfx(db, admin, { ...op, confirmarConta: true });
     expect(await db.ofxEvento.count()).toBe(1);
+    const vinculo = await db.ofxLinha.findFirstOrThrow({ include: {
+      itens: { include: { extrato: { include: { conta: true } } } },
+    } });
+    const avulso = { ...movimento, contaId: null };
+    expect(contaConciliada(avulso, vinculo)).toBe("a");
+    expect(contaConciliada({ ...avulso, descricao: "Alterado" }, vinculo)).toBeNull();
+    expect(contaConciliada(avulso, { ...vinculo, movimentoHash: null })).toBeNull();
+    vinculo.itens[0].extrato.conta.numero = "99999";
+    expect(contaConciliada(avulso, vinculo)).toBeNull();
   });
 
   it("no financeiro mostra só o movimento autorizado de mesma data, valor e conta, sem expor o histórico bancário", async () => {

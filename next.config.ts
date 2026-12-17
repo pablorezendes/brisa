@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // O leitor ZIP do ExcelJS usa módulos opcionais apenas para arquivos remotos.
+  serverExternalPackages: ["exceljs"],
   poweredByHeader: false,
   async headers() {
     return [{

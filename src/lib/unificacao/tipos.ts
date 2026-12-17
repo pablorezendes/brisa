@@ -52,6 +52,7 @@ export type FiltrosUnificacao = {
 };
 export type ListaUnificada = {
   itens: LinhaUnificada[]; total: number; pagina: number; paginas: number; porPagina: number;
+  competenciasDisponiveis?: string[];
   resumo: { ativos: number; pendentes: number; vinculados: number; quarentena: number; devido: number; pago: number; aberto: number; devidoPendente: number; pagoPendente: number; abertoPendente: number; entradas: number; saidas: number; vencidos: number; valorVencido: number };
   sincronizado: boolean;
 };

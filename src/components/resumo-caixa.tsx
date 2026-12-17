@@ -23,11 +23,14 @@ export async function ResumoCaixa({ mes, periodo }: { mes: string; periodo: Peri
     <section className="mb-6 mt-5" aria-label="Caixa por data de lançamento">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-bold text-tinta">Caixa por data de lançamento</h2>
-        <Link prefetch={false} href={`/caixa?${qs}`} className="text-sm font-semibold text-oliva-escura hover:underline">Conferir extrato →</Link>
+        <div className="flex flex-wrap gap-4 text-sm font-semibold text-oliva-escura">
+          <Link prefetch={false} href={`/caixa/fluxo?${qs}`} className="hover:underline">Fluxo por conta →</Link>
+          <Link prefetch={false} href={`/caixa?${qs}`} className="hover:underline">Conferir extrato →</Link>
+        </div>
       </div>
       <div className={`grid gap-3 ${administrador ? "sm:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
         {administrador && <Kpi rotulo="Saldo anterior" valor={<Dinheiro centavos={caixa.anterior} />}
-          detalhe={inicial === null ? "Confira a captura das contas." : "Antes do primeiro dia selecionado"} />}
+          detalhe={inicial === null ? "Confira a captura das contas." : "Todas as contas antes do primeiro dia"} />}
         <Kpi rotulo="Entradas" valor={<Dinheiro centavos={caixa.entradas} />}
           detalhe={<Sigilo>{caixa.qtdEntradas} lançamentos</Sigilo>} />
         <Kpi rotulo="Saídas" valor={<Dinheiro centavos={caixa.saidas} />}

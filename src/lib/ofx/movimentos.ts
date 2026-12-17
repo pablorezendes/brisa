@@ -40,19 +40,19 @@ function identidadeDoCatalogo(snapshot: string) {
 
 /** Somente leitura. O chamador autoriza a carteira e mantém a mesma transação
  * para a pesquisa e a confirmação. OFX vincula o caixa já apurado, nunca baixa títulos. */
-export async function movimentosParaConciliar(db: Prisma.TransactionClient, perfil: string): Promise<MovimentoOfx[]> {
-  if (perfil !== "ADMINISTRADOR" && perfil !== "FINANCEIRO") return [];
+export async function lerCaixaBancario(db: Prisma.TransactionClient, perfil: string) {
+  if (perfil !== "ADMINISTRADOR" && perfil !== "FINANCEIRO") throw new Error("Acesso ao caixa negado.");
   const [dados, decisoes, governados, contas, catalogo, legados, despesas] = await Promise.all([
     carregarDadosFontesUnificacao(db, undefined, false),
     db.unificacaoRegistro.findMany(),
     db.recursoGovernado.findMany({ select: { tipo: true, origemId: true, status: true } }),
     db.contaBancaria.findMany({ select: {
-      id: true, ativa: true, codigoBanco: true, agencia: true, numero: true,
+      id: true, ativa: true, apelido: true, codigoBanco: true, agencia: true, numero: true,
       configuracaoCobrancaSicoob: { select: { contaLiquidacaoLegadoId: true, sistemaOrigem: true } },
     } }),
     db.catalogoLegadoRegistro.findMany({
       where: { origem: "WIDESYS", modulo: "contas" },
-      select: { legadoId: true, status: true, snapshot: true },
+      select: { legadoId: true, label: true, status: true, snapshot: true },
     }),
     db.movimentoFinanceiroLegado.findMany({
       where: { origem: "WIDESYS" }, select: { id: true, contaBancariaLegadoId: true },
@@ -106,11 +106,18 @@ export async function movimentosParaConciliar(db: Prisma.TransactionClient, perf
       porCaixa.set(caixa, porCaixa.has(caixa) && porCaixa.get(caixa) !== conta ? null : conta);
     }
   }
+  const visiveis = linhas.filter(l => l.dominio === "MOVIMENTO" && l.contabiliza
+    && (l.natureza === "ENTRADA" || l.natureza === "SAIDA")
+    && (administrador || (!l.restrito && !(l.tituloChave && restritas.has(l.tituloChave)))));
+  return { visiveis, porMovimento, porCaixa, ativas, contas, porLegado, catalogo, legados, dados };
+}
+
+export async function movimentosParaConciliar(db: Prisma.TransactionClient, perfil: string): Promise<MovimentoOfx[]> {
+  if (perfil !== "ADMINISTRADOR" && perfil !== "FINANCEIRO") return [];
+  const { visiveis, porMovimento, porCaixa, ativas } = await lerCaixaBancario(db, perfil);
   const resultado: MovimentoOfx[] = [];
-  for (const l of linhas) {
-    if (l.dominio !== "MOVIMENTO" || !l.contabiliza || !l.valor || !dataValida(l.data)
-      || (l.natureza !== "ENTRADA" && l.natureza !== "SAIDA")) continue;
-    if (!administrador && (l.restrito || (l.tituloChave && restritas.has(l.tituloChave)))) continue;
+  for (const l of visiveis) {
+    if (!l.valor || !dataValida(l.data)) continue;
     // Sem conta no lançamento avulso, a escolha precisa ser explícita. Com
     // conta desconhecida da origem, nunca oferecer em outra conta por valor.
     const conta = l.origem === "WIDESYS" ? porMovimento.get(l.origemId) ?? null : porCaixa.get(l.origemId);

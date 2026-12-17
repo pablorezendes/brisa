@@ -21,6 +21,9 @@ import { ProvedorRateioDespesa } from "@/components/rateio-despesa-botao";
 import { ResumoRateiosDespesas } from "@/components/resumo-rateios-despesas";
 import { CategoriasDespesaBotao } from "@/components/categorias-despesa-botao";
 import { tipoBaixaRecebimento } from "@/lib/unificacao/baixa-recebimento";
+import { ExportarContas } from "./exportar-financeiro";
+import { podeExportarContas } from "@/lib/relatorios/contas";
+import { hrefFinanceiroPeriodo } from "@/lib/consultas/rota-financeira";
 
 export { ESTADOS_UNIFICACAO, primeiroParametro, mensagemUnificacao, hrefUnificacao, motivoUnificacao, dataUnificada, exigirPerfilUnificacao, podeAcessarUnificacao, EstadoUnificado, OrigensUnificadas, type ParametrosUnificacao } from "@/components/unificacao-apresentacao";
 
@@ -140,6 +143,10 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
     return `${base}?${p}`;
   };
   const hrefPagina = (pagina: number) => hrefLista({ pagina });
+  const filtrosExportacao = new URLSearchParams();
+  for (const [nome, valor] of Object.entries({ estado, q, de, ate, papel, situacao, vencidos: vencidos ? "1" : "" })) {
+    if (valor) filtrosExportacao.set(nome, valor);
+  }
   const situacaoAtual = vencidos ? "vencidos" : situacao ?? "";
   const atalhos = [["", "Todas"], ["aberto", "Em aberto"], ["vencidos", "Vencidas"], ["quitado", dominio === "RECEBER" ? "Recebidas" : "Pagas"]];
   const sucesso = primeiroParametro(parametros.ok);
@@ -155,6 +162,10 @@ export async function OperacaoUnificada({ dominio: dominioFixo, titulo, base, pa
           {acesso.perfil === "ADMINISTRADOR" && <CategoriasDespesaBotao />}
         </>}
         {acoesCadastro}
+        {movimento && <Link href={hrefFinanceiroPeriodo("/caixa/fluxo", { mes, de, ate })} prefetch={false} className={btnSecundario}>Fluxo de caixa</Link>}
+        {(dominio === "PAGAR" || dominio === "RECEBER") && podeExportarContas(acesso) &&
+          <ExportarContas key={hrefLista({})} tipo={dominio === "PAGAR" ? "pagar" : "receber"}
+            disponiveis={dados.competenciasDisponiveis ?? []} mes={mes} filtros={filtrosExportacao.toString()} />}
         {novoLancamento && <Link href={novoLancamento.href + retornoNovo} prefetch={false} className={btnPrimario}>{novoLancamento.rotulo}</Link>}
       </>}
     />

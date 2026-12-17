@@ -75,9 +75,13 @@ export async function listarUnificados(filtros: FiltrosUnificacao = {}): Promise
   return filtros.dominio === "PAGAR" ? apresentarClassificacaoLista(lista, dados.perfil) : lista;
 }
 
-export async function listarTitulosFinanceiros(filtros: FiltrosUnificacao & { dominio: "RECEBER" | "PAGAR" }): Promise<ListaUnificada> {
+export async function listarTitulosFinanceiros(
+  filtros: FiltrosUnificacao & { dominio: "RECEBER" | "PAGAR" },
+  exportarCompetencias?: ReadonlySet<string>,
+): Promise<ListaUnificada> {
+  if (exportarCompetencias) await exigirPermissaoAcesso("relatorios.exportar", { global: true });
   const dados = await ler(filtros.dominio);
-  const lista = filtrarLista(dados, filtros);
+  const lista = filtrarLista(dados, filtros, exportarCompetencias);
   return filtros.dominio === "PAGAR" ? apresentarClassificacaoLista(lista, dados.perfil) : lista;
 }
 
@@ -87,7 +91,11 @@ async function apresentarClassificacaoLista(lista: ListaUnificada, perfil: strin
 }
 
 /** A entrada já deve ter passado pela autorização e pelas restrições de visibilidade de ler(). */
-export function filtrarLista({ linhas, decisoes }: Pick<Awaited<ReturnType<typeof ler>>, "linhas" | "decisoes">, filtros: FiltrosUnificacao): ListaUnificada {
+export function filtrarLista(
+  { linhas, decisoes }: Pick<Awaited<ReturnType<typeof ler>>, "linhas" | "decisoes">,
+  filtros: FiltrosUnificacao,
+  exportarCompetencias?: ReadonlySet<string>,
+): ListaUnificada {
   const hoje = hojeUnificacao();
   const q = normalizar(filtros.q?.slice(0,120));
   const dominio = DOMINIOS_UNIFICACAO.find(d => d === filtros.dominio);
@@ -96,12 +104,18 @@ export function filtrarLista({ linhas, decisoes }: Pick<Awaited<ReturnType<typeo
   const ate = /^\d{4}-\d{2}-\d{2}$/.test(filtros.ate ?? "") ? filtros.ate : null;
   const estados = ["ATIVO","PENDENTE","VINCULADO","QUARENTENA","REVISAR","AUSENTE"];
   const filtro = estados.includes(filtros.estado ?? "") ? filtros.estado : null;
+  const meses = !exportarCompetencias && (dominio === "PAGAR" || dominio === "RECEBER") ? new Set<string>() : null;
   const universo = linhas.filter(l => {
     if (dominio && l.dominio !== dominio) return false;
+    // Sugere os meses da mesma leitura autorizada, inclusive fora da página e do mês aberto.
+    const competencia = meses || mes || exportarCompetencias?.size ? mesOperacionalUnificado(l) : null;
+    if (meses && competencia && l.estado !== "VINCULADO" && (l.estado !== "AUSENTE" || filtro === "AUSENTE")) meses.add(competencia);
     if (filtro && (dominio === "PAGAR" || dominio === "RECEBER") && l.estado !== filtro) return false;
     if (!correspondeOrigem(l, filtros.origem)) return false;
     if (q && !normalizar(`${l.titulo} ${l.descricao} ${Object.values(l.campos).filter(c => l.origem !== "BRISA" || c.tipo !== "dinheiro").map(c => c.valor).join(" ")}`).includes(q)) return false;
-    if (mes && mesOperacionalUnificado(l) !== mes) return false;
+    if (exportarCompetencias) {
+      if (exportarCompetencias.size && (!competencia || !exportarCompetencias.has(competencia))) return false;
+    } else if (mes && competencia !== mes) return false;
     if (de || ate) {
       const data = dataIntervaloFinanceiro(l);
       if (!data || (de && data < de) || (ate && data > ate)) return false;
@@ -135,10 +149,13 @@ export function filtrarLista({ linhas, decisoes }: Pick<Awaited<ReturnType<typeo
     }
   }
   const resultado = universo.filter(l => filtro ? l.estado === filtro : l.estado !== "VINCULADO" && l.estado !== "AUSENTE").sort((a,b) => (b.vencimento ?? b.data ?? "").localeCompare(a.vencimento ?? a.data ?? "") || a.titulo.localeCompare(b.titulo,"pt-BR") || a.chave.localeCompare(b.chave));
-  const porPagina = Number.isSafeInteger(filtros.porPagina) && filtros.porPagina! > 0 ? Math.min(filtros.porPagina!,100) : 25;
+  const porPagina = exportarCompetencias ? Math.max(1, resultado.length)
+    : Number.isSafeInteger(filtros.porPagina) && filtros.porPagina! > 0 ? Math.min(filtros.porPagina!,100) : 25;
   const paginas = Math.max(1,Math.ceil(resultado.length/porPagina));
   const pagina = Math.min(Number.isSafeInteger(filtros.pagina) && filtros.pagina! > 0 ? filtros.pagina! : 1,paginas);
-  return { itens: resultado.slice((pagina-1)*porPagina,pagina*porPagina).map(linha => ({ ...linha, vencido: venceu(linha, hoje) })), total: resultado.length, pagina, paginas, porPagina, resumo, sincronizado: decisoes.length > 0 };
+  return { itens: resultado.slice((pagina-1)*porPagina,pagina*porPagina).map(linha => ({ ...linha, vencido: venceu(linha, hoje) })),
+    ...(meses ? { competenciasDisponiveis: [...meses].sort().reverse() } : {}),
+    total: resultado.length, pagina, paginas, porPagina, resumo, sincronizado: decisoes.length > 0 };
 }
 
 export async function detalheUnificado(chave: string, buscaDestino?: string) {
