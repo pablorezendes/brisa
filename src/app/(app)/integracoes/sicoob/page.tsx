@@ -75,10 +75,10 @@ export default async function PaginaIntegracaoSicoob({ searchParams }: {
         <li>Configure <code>SICOOB_SYNC_SECRET</code> no servidor com uma chave exclusiva forte (43 a 128 caracteres Base64URL/hex). Não reutilize a senha do certificado.</li>
         <li>Após validar acesso e convênio, use <strong>Financeiro &gt; Boletos &gt; Atualizar e buscar LIQUI</strong>. O arquivo é assíncrono; pode exigir execuções posteriores até ficar disponível.</li>
         <li>Para retorno automático, o responsável pelo servidor deve instalar e acompanhar o agendamento protegido documentado em <code>DEPLOY.md</code>. Ter a chave instalada não comprova que o agendador está funcionando.</li>
-        <li>Confira divergências em <strong>Conferir pagamentos</strong>. O Brisa valida identidade, conta, data e valor antes da baixa, sem repetir pagamentos já processados.</li>
+        <li>Confira divergências em <strong>Conciliação bancária → Boletos Sicoob</strong>. O Brisa valida identidade, conta, data e valor antes da baixa, sem repetir pagamentos já processados.</li>
       </ol>
       <p className="rounded-lg border border-ambar/25 bg-ambar/5 p-3 text-[12px] leading-relaxed text-tinta">Não substitua o callback do Widesys sem planejar a virada. O cadastro de webhook é uma alteração externa e exige escopos específicos. A captura do layout e o teste de autenticação não registram nem trocam webhooks.</p>
-      <div className="flex flex-wrap gap-2"><Link href="/financeiro/boletos" className={btnSecundario}>Operar boletos</Link><Link href="/financeiro/conciliacao" className={btnSecundario}>Conferir pagamentos</Link><Link href="/financeiro/contas-bancarias" className={btnSecundario}>Cadastro de contas</Link></div>
+      <div className="flex flex-wrap gap-2"><Link href="/financeiro/boletos" className={btnSecundario}>Operar boletos</Link><Link href="/financeiro/conciliacao?aba=boletos" className={btnSecundario}>Conferir liquidações</Link><Link href="/financeiro/contas-bancarias" className={btnSecundario}>Cadastro de contas</Link></div>
     </Card></section>
   </div>;
 }

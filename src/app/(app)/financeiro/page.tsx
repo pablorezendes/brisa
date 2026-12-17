@@ -77,7 +77,7 @@ export default async function PaginaFinanceiro({
       titulo: "Banco e boletos",
       itens: [
         { titulo: "Boletos", descricao: "Acompanhe boletos já emitidos no Sicoob.", href: `/financeiro/boletos?mes=${mes}` },
-        { titulo: "Conferir pagamentos", descricao: "Compare pagamentos e confirmações do banco.", href: "/financeiro/conciliacao", perfis: PERFIS_UNIFICACAO },
+        { titulo: "Conciliação bancária", descricao: "Importe o extrato OFX ou confira os retornos de boletos Sicoob.", href: "/financeiro/conciliacao", perfis: PERFIS_UNIFICACAO },
         { titulo: "Contas bancárias", descricao: "Consulte as contas usadas na operação.", href: "/financeiro/contas-bancarias" },
       ],
     },

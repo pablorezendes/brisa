@@ -81,7 +81,7 @@ describe("menu financeiro por tarefa", () => {
   });
 
   it.each([
-    ["/financeiro/conciliacao", "banco", "Conferir pagamentos"],
+    ["/financeiro/conciliacao", "banco", "Conciliação bancária"],
   ])("abre o grupo da rota %s e mantém o link e o breadcrumb reconhecíveis", (pathname, id, rotulo) => {
     mocks.pathname.mockReturnValue(pathname);
     const html = renderizar();

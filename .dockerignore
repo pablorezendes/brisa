@@ -4,6 +4,8 @@ node_modules
 .claude
 prisma/dev.db
 *.db
+*.[oO][fF][xX]
+**/*.[oO][fF][xX]
 *.db-journal
 *.db-wal
 *.db-shm

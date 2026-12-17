@@ -1,4 +1,6 @@
-import { exigirPaginaAcesso } from "@/lib/acesso/servidor";
+import { acessoAtual, exigirPaginaAcesso } from "@/lib/acesso/servidor";
+import { podeConciliarOfx } from "@/lib/ofx/servico";
+import { PainelOfx } from "./painel-ofx";
 import Link from "next/link";
 import {
   Card,
@@ -34,7 +36,7 @@ function dataHora(data: Date | null): string {
   }).format(data);
 }
 
-type SearchParams = Promise<{ ok?: string; erro?: string }>;
+type SearchParams = Promise<{ ok?: string; erro?: string; aba?: string; extrato?: string; filtro?: string; pagina?: string }>;
 
 export default async function PaginaConciliacao({
   searchParams,
@@ -43,20 +45,30 @@ export default async function PaginaConciliacao({
 }) {
   await exigirPaginaAcesso("/financeiro/conciliacao");
   const sp = await searchParams;
-  const dados = await dadosPaginaConciliacao();
+  const acesso = await acessoAtual();
+  const habilitado = podeConciliarOfx(acesso);
+  const extrato = habilitado && sp.aba !== "boletos";
 
   return (
     <div>
       <PageHeader
         titulo="Conciliação bancária"
-        descricao="Acompanhe os avisos e as liquidações dos boletos registrados no Brisa."
+        descricao={extrato ? "Compare o extrato do banco com os lançamentos que já estão no caixa." : "Acompanhe os avisos e as liquidações dos boletos registrados no Brisa."}
         acoes={
           <>
-            <Link href="/financeiro/boletos" className={btnPrimario}>Abrir boletos</Link>
+            {extrato ? <Link href="/caixa" className={btnSecundario}>Ver caixa</Link> :
+              <Link href="/financeiro/boletos" className={btnPrimario}>Abrir boletos</Link>}
             <Link href="/financeiro" className={btnSecundario}>Voltar ao financeiro</Link>
           </>
         }
       />
+      {habilitado && <nav aria-label="Tipo de conciliação" className="mb-5 flex flex-wrap gap-2 border-b border-contorno">
+        {[["extrato", "Extrato OFX"], ["boletos", "Boletos Sicoob"]].map(([aba, nome]) => {
+          const ativa = extrato === (aba === "extrato");
+          return <Link prefetch={false} key={aba} href={`/financeiro/conciliacao?aba=${aba}`} aria-current={ativa ? "page" : undefined}
+            className={`border-b-2 px-4 py-3 text-sm font-semibold ${ativa ? "border-oliva text-oliva-escura" : "border-transparent text-tinta-suave hover:text-tinta"}`}>{nome}</Link>;
+        })}
+      </nav>}
 
       {sp.erro ? (
         <div role="alert" className="mb-4 rounded-lg border border-erro/25 bg-erro/5 px-4 py-3 text-[12px] font-semibold text-erro">
@@ -69,6 +81,15 @@ export default async function PaginaConciliacao({
         </div>
       ) : null}
 
+      {extrato ? <PainelOfx acesso={acesso} parametros={sp} /> : <BoletosSicoob />}
+    </div>
+  );
+}
+
+async function BoletosSicoob() {
+  const dados = await dadosPaginaConciliacao();
+  return (
+    <div>
       <Card className="relative mb-5 overflow-hidden p-5">
         <span className="absolute left-7 top-12 hidden h-px w-[calc(100%-3.5rem)] bg-contorno lg:block" />
         <div className="relative grid gap-3 lg:grid-cols-4">

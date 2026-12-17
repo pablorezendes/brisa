@@ -87,7 +87,7 @@ describe("página de integração Sicoob", () => {
       expect(html).toContain(`href="#${id}"`);
       expect(html).toContain(`id="${id}"`);
     }
-    for (const href of ["/integracoes", "/financeiro/boletos", "/financeiro/conciliacao", "/financeiro/contas-bancarias"]) {
+    for (const href of ["/integracoes", "/financeiro/boletos", "/financeiro/conciliacao?aba=boletos", "/financeiro/contas-bancarias"]) {
       expect(html).toContain(`href="${href}"`);
     }
     expect(html).toContain("Testar autenticação sem emitir boleto");

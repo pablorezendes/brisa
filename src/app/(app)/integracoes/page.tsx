@@ -97,7 +97,7 @@ export default async function PaginaIntegracoes() {
             <p className="mt-2 text-xs leading-relaxed text-tinta-suave">Depois de conferir a integração, use as telas da operação para emitir boletos, acompanhar pagamentos e consultar contas.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/financeiro/boletos" className={btnSecundario}>Boletos</Link>
-              <Link href="/financeiro/conciliacao" className={btnSecundario}>Conferir pagamentos</Link>
+              <Link href="/financeiro/conciliacao" className={btnSecundario}>Conciliação bancária</Link>
               <Link href="/financeiro/contas-bancarias" className={btnSecundario}>Contas bancárias</Link>
             </div>
           </div>

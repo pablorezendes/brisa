@@ -54,7 +54,7 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
           { tipo: "link", href: "/caixa", rotulo: "Entradas e saídas", icone: "caixa", aliases: ["/financeiro/movimentacoes"] },
           { tipo: "link", href: "/financeiro/comissoes", rotulo: "Comissões", icone: "comissoes", perfis: PERFIS_COMISSOES },
           { tipo: "link", href: "/financeiro/boletos", rotulo: "Boletos", icone: "boletos", grupo: "banco" },
-          { tipo: "link", href: "/financeiro/conciliacao", rotulo: "Conferir pagamentos", icone: "conciliacao", grupo: "banco" },
+          { tipo: "link", href: "/financeiro/conciliacao", rotulo: "Conciliação bancária", icone: "conciliacao", grupo: "banco" },
           { tipo: "link", href: "/financeiro/contas-bancarias", rotulo: "Contas bancárias", icone: "contas-bancarias", grupo: "banco" },
           { tipo: "link", href: "/financeiro/notas-fiscais", rotulo: "Notas de serviço", icone: "notas-fiscais", perfis: ["ADMINISTRADOR"], grupo: "banco", exceto: ["/financeiro/notas-fiscais/configuracao"] },
         ],

@@ -940,9 +940,63 @@ model ContaBancaria {
   sincronizacoes              SincronizacaoBancaria[]
   configuracaoCobrancaSicoob  ConfiguracaoCobrancaSicoob?
   despesasPagas               DespesaDocumento[]
+  extratosOfx                 OfxExtrato[]
 
   @@unique([codigoBanco, agencia, numero])
   @@index([ativa, padrao])
+}
+
+// Evidência bancária isolada do razão. Importar ou desfazer uma conciliação
+// nunca altera títulos, baixas ou lançamentos de caixa.
+model OfxExtrato {
+  id           String @id @default(uuid())
+  contaId      String
+  conta        ContaBancaria @relation(fields: [contaId], references: [id], onDelete: Restrict)
+  contaHash    String
+  hash         String @unique
+  de           String
+  ate          String
+  criadoEm     DateTime @default(now())
+  criadoPorId  String
+  itens        OfxItem[]
+
+  @@index([contaId, criadoEm])
+}
+
+model OfxItem {
+  id        String @id @default(uuid())
+  extratoId String
+  linhaId   String
+  extrato   OfxExtrato @relation(fields: [extratoId], references: [id], onDelete: Restrict)
+  linha     OfxLinha @relation(fields: [linhaId], references: [id], onDelete: Restrict)
+
+  @@unique([extratoId, linhaId])
+  @@index([linhaId])
+}
+
+model OfxLinha {
+  id              String @id @default(uuid())
+  identidade      String @unique // hash da conta normalizada e do FITID
+  data            String
+  valor           Int // centavos com sinal
+  descricao       String
+  movimentoChave  String? @unique
+  movimentoHash   String?
+  versao          Int @default(0)
+  itens           OfxItem[]
+  eventos         OfxEvento[]
+}
+
+model OfxEvento {
+  id             String @id @default(uuid())
+  linhaId        String
+  linha          OfxLinha @relation(fields: [linhaId], references: [id], onDelete: Restrict)
+  acao           String // CONCILIAR | DESFAZER
+  movimentoChave String
+  usuarioId      String
+  criadoEm       DateTime @default(now())
+
+  @@index([linhaId, criadoEm])
 }
 
 // Parâmetros operacionais não secretos capturados do layout de cobrança
