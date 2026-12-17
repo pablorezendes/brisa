@@ -814,6 +814,29 @@ describe("staging da operação Widesys", () => {
     expect(segunda?.legadoId).toBe(primeira?.legadoId);
   });
 
+  it("prioriza a coluna Valor devido da grade quando o detalhe traz apenas o valor recebido", () => {
+    const diretorio = fixtureOperacao();
+    alterarShard(diretorio, "receber.json", (raiz) => {
+      const [registro] = raiz.records as Array<{ fields: Record<string, string> }>;
+      const campos = registro.fields;
+      delete campos.valor_devido;
+      delete campos.valor_pago;
+      campos.valor_devido_ordenar_tabela_por_valor_devido = "715,68";
+      campos.valor_pago_ordenar_tabela_por_valor_pago = "650,00";
+      campos.valor_recebido = "650,00";
+      campos.valor = "R$ 650,00";
+      campos.situacao = "Parcial";
+    });
+    const plano = carregarPlanoOperacaoWidesys(diretorio);
+    expect(plano.registros.find(r => r.escopo === "TITULO_RECEBER" && r.legadoId === "titulo-4950"))
+      .toMatchObject({
+        valorDevido: 71_568, valorPago: 65_000, valorAberto: 6_568, pagamentoParcial: true,
+        situacaoNormalizada: "PARCIAL", statusImportacao: "STAGING",
+      });
+    expect(plano.reconciliacao.TITULO_RECEBER.somaValorAberto).toBe(6_568);
+    expect(plano.reconciliacao.BAIXA_RECEBER.somaBaixas).toBe(65_000);
+  });
+
   it("normaliza múltiplas partes e baixas sem misturar com a operação atual", () => {
     const plano = carregarPlanoOperacaoWidesys(fixtureOperacao());
     const contrato = plano.registros.find((item) => item.escopo === "CONTRATO");

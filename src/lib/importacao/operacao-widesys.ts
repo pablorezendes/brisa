@@ -1290,9 +1290,11 @@ function planejarRegistro(
       motivos,
       "TITULO_VALOR_INVALIDO",
     );
+    // A grade inclui o texto da ordenação no nome da coluna. O campo
+    // genérico "valor" do detalhe pode conter somente a baixa parcial.
     const valorDevido = lerCentavos(
       campos,
-      ["valor_devido", "valor_cobrado", "valor"],
+      ["valor_devido", "valor_devido_ordenar_tabela_por_valor_devido", "valor_cobrado", "valor"],
       motivos,
       "TITULO_DEVIDO_INVALIDO",
     );
