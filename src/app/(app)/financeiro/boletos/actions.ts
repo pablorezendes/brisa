@@ -4,8 +4,11 @@ import { exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { exigirPermissaoFinanceira } from "@/lib/autorizacao";
-import { ErroApiSicoob } from "@/lib/integracoes/sicoob";
+import { ErroApiSicoob, obterEstadoConfiguracaoSicoob } from "@/lib/integracoes/sicoob";
+import { prisma } from "@/lib/db";
+import { filaBoletosAluguel } from "@/lib/consultas/boletos-aluguel";
 import {
+  emitirBoletoSicoob,
   ErroOperacaoBoleto,
   liberarEmissaoInconclusivaSicoob,
   registrarWebhookDaConta,
@@ -52,10 +55,32 @@ function revalidarFinanceiro() {
   revalidatePath("/paineis/cobranca");
 }
 
-export async function emitirBoleto(formData: FormData): Promise<void> {
+export async function emitirBoleto(revisao: { id: string; mes: string; versao: string } | FormData, formData?: FormData): Promise<void> {
   await exigirPermissaoAcesso("boletos.emitir", { global: true });
-  await exigirPermissaoFinanceira("EMITIR_BOLETOS");
-  voltar(campo(formData, "mes"), { erro: "Emita as cobranças no Widesys e atualize a captura financeira do Brisa." });
+  const sessao = await exigirPermissaoFinanceira("EMITIR_BOLETOS");
+  if (revisao instanceof FormData || process.env.SICOOB_BOLETOS_ALUGUEL !== "1")
+    voltar(revisao instanceof FormData ? campo(revisao, "mes") : revisao.mes,
+      { erro: "Emita as cobranças no Widesys e atualize a captura financeira do Brisa." });
+  const { mes, id, versao } = revisao;
+  if (!RE_MES.test(mes) || !RE_ID.test(id) || !formData || campo(formData, "confirmar") !== "sim")
+    voltar(mes, { erro: "Confira o lançamento e confirme a emissão de um boleto." });
+  // Não aceite conta, vencimento, pagador ou valor fornecidos pelo formulário.
+  const fila = await filaBoletosAluguel(prisma, mes, obterEstadoConfiguracaoSicoob());
+  const item = fila.itens.find(i => i.id === id && i.versao === versao);
+  if (!fila.conta || !item || item.bloqueio)
+    voltar(mes, { erro: "A cobrança ou o convênio mudou. Confira a fila atual antes de emitir." });
+  let resultado;
+  try {
+    resultado = await emitirBoletoSicoob({ recebimentoId: item.id, contaBancariaId: fila.conta.id,
+      dataVencimento: item.vencimento, usuarioId: sessao.sub });
+  } catch (erro) {
+    revalidarFinanceiro();
+    voltar(mes, { erro: mensagemSegura(erro) });
+  }
+  revalidarFinanceiro();
+  voltar(mes, { boleto: resultado.boleto.id, ok: resultado.reutilizado
+    ? "Este boleto já estava registrado ou em processamento. Confira os detalhes."
+    : "Boleto registrado no Sicoob. A baixa depende da liquidação bancária." });
 }
 
 export async function sincronizarBoleto(formData: FormData): Promise<void> {

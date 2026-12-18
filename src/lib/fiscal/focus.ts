@@ -11,11 +11,11 @@ export type RetornoFiscal = {
   erroCodigo?: string; erroMensagem?: string;
 };
 
-export function infraestruturaFiscal(ambiente: string) {
+export function infraestruturaFiscal(ambiente: string, locacao = false) {
   const nome = ambienteFiscal(ambiente);
   return {
-    token: Boolean(process.env[`FOCUS_NFSE_TOKEN_${nome}`]?.trim()),
-    producaoLiberada: process.env.FISCAL_EMISSAO_PRODUCAO === "1",
+    token: Boolean(process.env[`FOCUS_NFSE_${locacao ? "LOCACAO_" : ""}TOKEN_${nome}`]?.trim()),
+    producaoLiberada: process.env.FISCAL_EMISSAO_PRODUCAO === "1" && (!locacao || process.env.FISCAL_LOCACAO_PRODUCAO === "1"),
   };
 }
 
@@ -76,12 +76,12 @@ async function lerJsonLimitado(response: Response): Promise<unknown> {
 }
 
 /** Hosts fixos, sem redirecionamentos, sem repetição automática e sem log de payload/token. */
-export async function chamarFocusFiscal(op: "EMITIR" | "CONSULTAR", ambiente: string, referencia: string, cnpj: string, payload?: PayloadFiscal): Promise<RetornoFiscal> {
+export async function chamarFocusFiscal(op: "EMITIR" | "CONSULTAR", ambiente: string, referencia: string, cnpj: string, payload?: PayloadFiscal | Record<string, unknown>, locacao = false): Promise<RetornoFiscal> {
   const ambienteValidado = ambienteFiscal(ambiente);
   if (!/^BRISA[a-f0-9]{32}$/.test(referencia)) throw new ErroFiscal("Referência fiscal inválida.");
-  const token = process.env[`FOCUS_NFSE_TOKEN_${ambienteValidado}`]?.trim();
+  const token = process.env[`FOCUS_NFSE_${locacao ? "LOCACAO_" : ""}TOKEN_${ambienteValidado}`]?.trim();
   if (!token || token.length > 1000 || /[\s:]/.test(token)) throw new ErroFiscal("Configure o token fiscal deste ambiente no servidor.");
-  if (op === "EMITIR" && ambienteValidado === "PRODUCAO" && process.env.FISCAL_EMISSAO_PRODUCAO !== "1") throw new ErroFiscal("Emissão em produção bloqueada pelo servidor.");
+  if (op === "EMITIR" && ambienteValidado === "PRODUCAO" && !infraestruturaFiscal(ambiente, locacao).producaoLiberada) throw new ErroFiscal("Emissão em produção bloqueada pelo servidor.");
   const caminho = op === "EMITIR" ? `/v2/nfsen?ref=${referencia}` : `/v2/nfsen/${referencia}`;
   try {
     const response = await fetch(`${BASES[ambienteValidado]}${caminho}`, {

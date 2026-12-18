@@ -21,6 +21,11 @@ export async function salvarPessoaNaTela(dados: FormData) {
       requestId: campo("requestId"), id, atualizadoEm: campo("atualizadoEm"),
       nome: campo("nome"), cpfCnpj: campo("cpfCnpj"),
       email: campo("email"), telefone: campo("telefone"),
+      enderecoFiscal: dados.has("cep") ? {
+        cep: campo("cep"), endereco: campo("endereco"), numeroEndereco: campo("numeroEndereco"),
+        complementoEndereco: campo("complementoEndereco"), bairro: campo("bairro"),
+        cidade: campo("cidade"), uf: campo("uf"),
+      } : undefined,
     }, { id: acesso.usuarioId }, perfil);
     revalidatePath("/cadastros/pessoas", "layout");
     revalidatePath("/cadastros/fornecedores");

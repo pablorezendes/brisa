@@ -3,10 +3,13 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { hojeISO } from "@/lib/dominio/periodo";
 import { criarSchemaSinteticoDespesas } from "@/lib/despesas/testes-banco";
 
 const runtime = vi.hoisted(() => ({ banco: null as PrismaClient | null }));
+const eventoFiscal = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/fiscal/eventos-aluguel", () => ({ registrarEventoDeAluguel: eventoFiscal }));
 vi.mock("@/lib/db", () => ({ get prisma() { return runtime.banco; } }));
 vi.mock("@/lib/acesso/servidor", () => ({
   acessoAtual: async () => ({ perfil: "ADMINISTRADOR", usuarioId: "teste", ativo: true, global: true, permissoes: ["unificacao.ver", "cadastros.sensiveis"], regras: [] }),
@@ -29,6 +32,8 @@ function formulario(campos: Record<string, string>) {
   for (const [campo, valor] of Object.entries(campos)) dados.set(campo, valor);
   return dados;
 }
+
+beforeEach(() => { eventoFiscal.mockReset(); });
 
 beforeAll(async () => {
   pasta = mkdtempSync(join(tmpdir(), "brisa-recebimento-manual-"));
@@ -71,6 +76,38 @@ describe("lançamentos manuais de recebimento", () => {
     const titulo = await banco.recebimento.findUniqueOrThrow({ where: { id }, include: { entradasManuais: true } });
     expect(titulo).toMatchObject({ criadoManualBrisa: true, vencimentoManual: "2026-11-05", recebido: 10000 });
     expect(titulo.entradasManuais).toMatchObject([{ recebimentoManualId: id, tipo: "ENTRADA", criadoManualBrisa: true, data: "2026-11-06", valor: 10000 }]);
+    // O texto livre "Aluguel" não habilita automação fiscal.
+    expect(titulo.aluguelFiscal).toBe(false);
+    expect(eventoFiscal).not.toHaveBeenCalled();
+  });
+
+  it("fatura aluguel explícito e sinaliza a quitação somente ao zerar o total com os repasses", async () => {
+    const id = randomUUID();
+    const dados = formulario({ contratoId, descricao: "Aluguel", vencimento: "2027-03-10", valor: "150,00", aluguel: "sim", iptu: "50" });
+    await expect(salvarRecebimentoManual(id, {}, dados)).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      origem: "RECEBIMENTO", origemId: id, canal: "BRISA", evento: "FATURAMENTO", data: hojeISO(),
+    });
+    const baixar = (valor: string) => registrarBaixaRecebimentoManual(id, randomUUID(), "/recebimentos", {},
+      formulario({ valor, via: "PIX", dataPagamento: "2027-03-09" }));
+    await expect(baixar("100,00")).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).toHaveBeenCalledTimes(1);
+    await expect(baixar("50,00")).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).toHaveBeenLastCalledWith(expect.anything(), {
+      origem: "RECEBIMENTO", origemId: id, canal: "BRISA", evento: "QUITACAO", data: "2027-03-09",
+    });
+    await expect(baixar("50,00")).resolves.toHaveProperty("erro");
+    expect(eventoFiscal).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserva a atomicidade se o registro local do evento falhar antes do commit", async () => {
+    const id = randomUUID();
+    eventoFiscal.mockRejectedValueOnce(new Error("Falha local simulada"));
+    const dados = formulario({ contratoId, descricao: "Aluguel", vencimento: "2027-04-10", valor: "300", aluguel: "sim",
+      dataPagamento: "2027-04-10", via: "PIX", modoPagamento: "TOTAL" });
+    await expect(salvarRecebimentoManual(id, {}, dados)).rejects.toThrow("Falha local simulada");
+    expect(await banco.recebimento.findUnique({ where: { id } })).toBeNull();
+    expect(await banco.lancamentoCaixa.findUnique({ where: { id } })).toBeNull();
   });
 
   it("uma baixa parcial repetida preserva o saldo e as datas das entradas", async () => {
@@ -106,8 +143,16 @@ async function tituloWidesys() {
 describe("baixa no Brisa de título do Widesys", () => {
   const baixa = (valor: string) => formulario({ valor, dataPagamento: "2026-11-11", via: "PIX" });
 
+  it("quita um repasse isolado sem disparar a automação de aluguel", async () => {
+    const titulo = await tituloWidesys();
+    await banco.tituloFinanceiroLegado.update({ where: { id: titulo.id }, data: { planoContaRotulo: "IPTU" } });
+    await expect(registrarBaixaRecebimentoWidesys(titulo.id, randomUUID(), "/recebimentos", {}, baixa("130,00"))).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).not.toHaveBeenCalled();
+  });
+
   it("aceita parcial e quitação, preservando a base original e um movimento por recebimento", async () => {
     const titulo = await tituloWidesys();
+    await banco.tituloFinanceiroLegado.update({ where: { id: titulo.id }, data: { planoContaRotulo: "Aluguel Teste" } });
     const id = randomUUID();
     const registrar = (valor: string, requisicao = randomUUID()) => registrarBaixaRecebimentoWidesys(titulo.id, requisicao, "/recebimentos", {}, baixa(valor));
     await expect(registrar("30,00", id)).rejects.toThrow("REDIRECT");
@@ -117,8 +162,14 @@ describe("baixa no Brisa de título do Widesys", () => {
     // A mesma baixa chegou posteriormente na fotografia do Widesys.
     await banco.tituloFinanceiroLegado.update({ where: { id: titulo.id }, data: { valorPago: 5000, valorAberto: 10000 } });
     await expect(registrar("100,01")).resolves.toHaveProperty("erro", "O valor informado ultrapassa o saldo em aberto.");
-    await expect(registrar("100,00")).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).not.toHaveBeenCalled();
+    const quitacao = randomUUID();
+    await expect(registrar("100,00", quitacao)).rejects.toThrow("REDIRECT");
+    await expect(registrar("100,00", quitacao)).rejects.toThrow("REDIRECT");
     await expect(registrar("0,01")).resolves.toHaveProperty("erro");
+    expect(eventoFiscal).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      origem: "TITULO_WIDESYS", origemId: titulo.id, canal: "BRISA", evento: "QUITACAO", data: "2026-11-11",
+    });
 
     const pagamentos = await banco.recebimentoWidesysLocal.findMany({ where: { tituloId: titulo.id }, orderBy: { valor: "asc" }, include: { lancamentoCaixa: true } });
     expect(pagamentos.map(pagamento => pagamento.valor)).toEqual([3000, 10000]);
@@ -183,8 +234,15 @@ describe("nova cobrança vinculada ao contrato importado", () => {
     const baixa = (valor: string) => registrarBaixaRecebimentoManual(id, randomUUID(), "/recebimentos", {},
       formulario({ valor, dataPagamento: "2027-02-10", via: "PIX" }));
     await expect(baixa("500,00")).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      origem: "CONTA_LEGADO", origemId: id, canal: "BRISA", evento: "FATURAMENTO", data: hojeISO(),
+    });
     expect((await apurar()).linhas).toMatchObject([{ empreendimento: empreendimento.nome, base: 40000, comissao: 3400, quantidade: 1 }]);
     await expect(baixa("600,00")).rejects.toThrow("REDIRECT");
+    expect(eventoFiscal).toHaveBeenCalledTimes(2);
+    expect(eventoFiscal).toHaveBeenLastCalledWith(expect.anything(), {
+      origem: "CONTA_LEGADO", origemId: id, canal: "BRISA", evento: "QUITACAO", data: "2027-02-10",
+    });
     expect(await apurar()).toMatchObject({ linhas: [{ recebido: 120000, base: 100000, comissao: 8500, quantidade: 1 }], semBase: 0 });
     expect(await banco.lancamentoCaixa.count()).toBe(caixaAntes + 3);
     expect(await banco.aluguelContratoLegado.count({ where: { contaId: id } })).toBe(1);
@@ -201,8 +259,12 @@ describe("nova cobrança vinculada ao contrato importado", () => {
     await expect(salvarRecebimentoManual(id, {}, formulario({ contratoId, valor: "700", modoPagamento: "TOTAL", via: "PIX",
       dataPagamento: "2027-05-10", vencimento: "2027-05-10", descricao: "Aluguel", aluguel: "sim", cond: "50" }))).rejects.toThrow("REDIRECT");
     expect(await banco.recebimento.findUniqueOrThrow({ where: { id } })).toMatchObject({
-      valor: 65000, cond: 5000, recebido: 70000, taxaComissaoBps: 600,
+      valor: 65000, cond: 5000, recebido: 70000, taxaComissaoBps: 600, aluguelFiscal: true,
     });
+    expect(eventoFiscal.mock.calls.map(([, evento]) => evento)).toEqual([
+      { origem: "RECEBIMENTO", origemId: id, canal: "BRISA", evento: "FATURAMENTO", data: hojeISO() },
+      { origem: "RECEBIMENTO", origemId: id, canal: "BRISA", evento: "QUITACAO", data: "2027-05-10" },
+    ]);
     await banco.recebimento.create({ data: {
       contratoId, empreendimentoId: unidade.empreendimentoId, mesLancamento: "2027-05", competencia: "2027-05",
       valor: 15000, recebido: 15000, taxaComissaoBps: 500, criadoManualBrisa: false,
@@ -253,6 +315,7 @@ describe("nova cobrança vinculada ao contrato importado", () => {
     expect(conta.baixas).toHaveLength(3);
     expect(conta.baixas.reduce((total, baixa) => total + baixa.lancamentoCaixa.valor, 0)).toBe(10000);
     expect(conta.baixas.every(baixa => baixa.contaId === id && baixa.lancamentoCaixa.tipo === "ENTRADA")).toBe(true);
+    expect(eventoFiscal).not.toHaveBeenCalled();
   });
 
   it("avisa sobre título já importado com o mesmo contrato, vencimento e valor", async () => {

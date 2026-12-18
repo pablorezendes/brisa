@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Boleto, ContaBancaria, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { recursoEstaAtivo } from "@/lib/governanca/filtros";
+import { registrarEventoDeAluguel } from "@/lib/fiscal/eventos-aluguel";
 import {
   carregarProtecaoFinanceira,
   impedimentoGeracaoUnificada,
@@ -1209,6 +1210,15 @@ async function registrarLiquidacaoConfirmada({
           mensagemErro: null,
         },
       });
+      // Só a primeira conciliação de uma baixa bancária real sinaliza a
+      // quitação. Avisos, consultas, divergências e reprocessamentos de baixas
+      // já conciliadas não criam um novo fato fiscal.
+      if (boleto.ambienteBanco === "PRODUCAO" && boleto.recebimento.criadoManualBrisa && boleto.recebimento.aluguelFiscal &&
+          !pagamento.conciliadoEm && boleto.recebimento.recebido === null) {
+        await registrarEventoDeAluguel(tx, {
+          origem: "RECEBIMENTO", origemId: boleto.recebimentoId, evento: "QUITACAO", data: dataPagamento, canal: "SICOOB",
+        });
+      }
     } else {
       await tx.pagamentoRecebimento.update({
         where: { id: pagamento.id },

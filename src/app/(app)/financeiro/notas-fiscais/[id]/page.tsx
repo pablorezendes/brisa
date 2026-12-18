@@ -22,7 +22,7 @@ export default async function DetalheNotaFiscal({ params, searchParams }: { para
   const nota = await prisma.notaFiscalServico.findUnique({ where: { id }, include: { eventos: { orderBy: { criadoEm: "desc" }, take: 60 } } });
   if (!nota) notFound();
   const p = JSON.parse(nota.payload) as PayloadFiscal;
-  const corrigivel = ["RASCUNHO", "REJEITADA"].includes(nota.status);
+  const corrigivel = !nota.origemChave?.startsWith("ALUGUEL/") && ["RASCUNHO", "REJEITADA"].includes(nota.status);
   const consultavel = ["TRANSMITINDO", "PROCESSANDO", "INCERTA", "AUTORIZADA", "CANCELADA"].includes(nota.status);
   const identidade = <><input type="hidden" name="id" value={nota.id}/><input type="hidden" name="payloadHash" value={nota.payloadHash}/></>;
   return <div><PageHeader titulo="Revisão e acompanhamento fiscal" descricao="Confira a prestação antes de aprovar. Referência, numeração e histórico permanecem vinculados a este documento." acoes={<><Link href={ROTA_FISCAL} className={botaoFiscalSecundario}>Voltar às notas</Link><ExcluirRegistroLink tipo="NFSE" origemId={nota.id}/></>}/><AvisoFiscal {...avisos}/>

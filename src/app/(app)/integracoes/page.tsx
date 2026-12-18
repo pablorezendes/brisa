@@ -36,8 +36,8 @@ const CONECTORES: {
   {
     titulo: "Notas de serviço · NFS-e",
     tipo: "Conexão fiscal",
-    descricao: "Revise o emitente, o provedor e os parâmetros fiscais com sua contabilidade.",
-    detalhe: "Configuração e homologação são etapas anteriores à emissão. A consulta e a operação das notas continuam no Financeiro.",
+    descricao: "Configure o emitente e escolha quais contratos geram notas automáticas de aluguel ou administração.",
+    detalhe: "Homologue com a contabilidade e acompanhe a emissão e o e-mail ao cliente.",
     href: "/financeiro/notas-fiscais/configuracao",
     acao: "Revisar configuração fiscal",
     icone: "notas-fiscais",

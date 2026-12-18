@@ -302,6 +302,58 @@ model ConfiguracaoFiscal {
   atualizadoEm          DateTime @updatedAt
 }
 
+// Apenas lacunas fiscais. A captura original nunca é alterada.
+model ComplementoFiscal {
+  chave        String   @id
+  identidade   String
+  dados        String
+  atualizadoPor String
+  atualizadoEm DateTime @updatedAt
+}
+
+// Uma regra explícita para novos eventos, vinculada ao perfil fiscal homologado.
+model AutomacaoFiscal {
+  id               String   @id @default("goiania")
+  ativa            Boolean  @default(false)
+  ambiente         String
+  configHash       String
+  locacao          String
+  contratos        String
+  autorizadoPor    String
+  atualizadoEm     DateTime @updatedAt
+}
+
+// Fila transacional. Faturamento e quitação da mesma cobrança disputam uma única chave.
+model EmissaoAluguel {
+  id              String   @id @default(uuid())
+  chave           String   @unique
+  origem          String
+  origemId        String
+  evento          String
+  canal           String
+  data            String
+  ambiente        String
+  regraHash       String
+  contrato        String
+  perfilTeste     String?
+  notaId          String?  @unique
+  email           String?
+  destinatarioHash String?
+  estado          String   @default("AGUARDANDO")
+  motivo          String?
+  tentativas      Int      @default(0)
+  proximaEm       DateTime @default(now())
+  reserva         String?
+  reservadoEm     DateTime?
+  envioId         String?
+  enviadoEm       DateTime?
+  criadoEm        DateTime @default(now())
+  atualizadoEm    DateTime @updatedAt
+
+  @@index([estado, proximaEm])
+  @@index([origem, origemId])
+}
+
 model NotaFiscalServico {
   id                    String   @id @default(uuid())
   chaveIdempotencia      String   @unique
@@ -1066,6 +1118,7 @@ model Recebimento {
   taxaComissaoBps     Int                    @default(1000) // snapshot da taxa do mês
   observacao          String?
   origemAgregada      Boolean                @default(false) // true na linha AIRBNB/TODOS
+  aluguelFiscal       Boolean                @default(false) // identificação explícita para a automação de NFS-e
   criadoManualBrisa   Boolean                @default(false)
   vencimentoManual    String? // data civil do título avulso criado no Brisa
   reservaEmissaoToken String? // lease transacional enquanto nasce o primeiro registro de boleto

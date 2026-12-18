@@ -2,10 +2,10 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { EditorCadastro } from "@/components/editor-cadastro";
 import { inputBase } from "@/components/ui";
-import { PAPEIS_CADASTRO } from "@/lib/fornecedores/servico";
+import { PAPEIS_CADASTRO, UFS_BRASIL, type EnderecoPessoa } from "@/lib/fornecedores/servico";
 import { salvarPessoaNaTela } from "./actions";
 
-type Dados = {
+type Dados = EnderecoPessoa & {
   id: string;
   nome: string;
   perfil: string;
@@ -46,7 +46,7 @@ export function FormularioPessoa({ retorno, pessoa }: { retorno: string; pessoa?
     </label>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="block text-xs font-semibold">
-        E-mail
+        E-mail principal
         <input name="email" type="email" maxLength={200} defaultValue={pessoa?.email ?? ""} className={inputBase + " mt-1.5 w-full"} />
       </label>
       <label className="block text-xs font-semibold">
@@ -54,5 +54,44 @@ export function FormularioPessoa({ retorno, pessoa }: { retorno: string; pessoa?
         <input name="telefone" type="tel" maxLength={40} defaultValue={pessoa?.telefone ?? ""} className={inputBase + " mt-1.5 w-full"} />
       </label>
     </div>
+    <details open={pessoa?.perfil === "PROPRIETARIO"} className="rounded-lg border border-contorno p-3">
+      <summary className="cursor-pointer text-sm font-semibold text-oliva-escura">Endereço para NFS-e</summary>
+      <p className="mt-2 text-xs leading-relaxed text-tinta-suave">
+        Se esta pessoa receber notas fiscais, informe o CPF ou CNPJ, o e-mail principal e o endereço do tomador. Você pode completar esses dados depois.
+      </p>
+      <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-3">
+        <label className="min-w-0 text-xs font-semibold">
+          CEP
+          <input name="cep" inputMode="numeric" maxLength={10} placeholder="00000-000" defaultValue={pessoa?.cep ?? ""} className={inputBase + " mt-1.5 w-full"} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold sm:col-span-2">
+          Logradouro
+          <input name="endereco" maxLength={255} placeholder="Rua ou avenida" defaultValue={pessoa?.endereco ?? ""} className={inputBase + " mt-1.5 w-full"} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold">
+          Número
+          <input name="numeroEndereco" maxLength={60} defaultValue={pessoa?.numeroEndereco ?? ""} className={inputBase + " mt-1.5 w-full"} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold sm:col-span-2">
+          Complemento (opcional)
+          <input name="complementoEndereco" maxLength={156} defaultValue={pessoa?.complementoEndereco ?? ""} className={inputBase + " mt-1.5 w-full"} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold">
+          Bairro
+          <input name="bairro" maxLength={60} defaultValue={pessoa?.bairro ?? ""} className={inputBase + " mt-1.5 w-full"} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold">
+          Cidade
+          <input name="cidade" maxLength={100} defaultValue={pessoa?.cidade ?? ""} className={inputBase + " mt-1.5 w-full"} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold">
+          UF
+          <select name="uf" defaultValue={pessoa?.uf ?? ""} className={inputBase + " mt-1.5 w-full"}>
+            <option value="">Selecione</option>
+            {UFS_BRASIL.map(uf => <option key={uf} value={uf}>{uf}</option>)}
+          </select>
+        </label>
+      </div>
+    </details>
   </EditorCadastro>;
 }

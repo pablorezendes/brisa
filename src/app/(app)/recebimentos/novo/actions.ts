@@ -15,8 +15,19 @@ import { aposSalvarConta } from "@/lib/interface/retorno-nova-conta";
 import { contemComissaoRestrita } from "@/lib/despesas/sigilo";
 import { normalizar } from "@/lib/dominio/normalizacao";
 import { buscarContratoWidesysParaRecebimento } from "@/lib/consultas/contratos-para-recebimento";
+import { hojeISO } from "@/lib/dominio/periodo";
+import { registrarEventoDeAluguel } from "@/lib/fiscal/eventos-aluguel";
+import { ehAluguelImportado } from "@/lib/fiscal/dados-aluguel";
 
 const VIAS = new Set(["PIX", "BOLETO", "DINHEIRO", "TRANSFERENCIA"]);
+
+// A criação pode trazer uma baixa integral. A regra fiscal escolhe o gatilho
+// aplicável à mesma cobrança, sem chamar prefeitura ou e-mail na transação.
+async function faturarAluguel(tx: Prisma.TransactionClient, origem: "RECEBIMENTO" | "CONTA_LEGADO",
+  origemId: string, quitadoEm: string | null) {
+  await registrarEventoDeAluguel(tx, { origem, origemId, evento: "FATURAMENTO", data: hojeISO(), canal: "BRISA" });
+  if (quitadoEm) await registrarEventoDeAluguel(tx, { origem, origemId, evento: "QUITACAO", data: quitadoEm, canal: "BRISA" });
+}
 
 function repasse(form: FormData, campo: string) {
   const texto = campoLancamento(form, campo);
@@ -140,6 +151,7 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
         if (recebido !== null) await registrarEntradaContratoLegado(tx, {
           id, contaId: id, dataPagamento, valor: recebido, descricao, via: via!, usuarioId: acesso.usuarioId,
         });
+        if (aluguel) await faturarAluguel(tx, "CONTA_LEGADO", id, recebido === valor ? dataPagamento : null);
         return null;
       }
       const contrato = await tx.contrato.findFirst({
@@ -155,11 +167,12 @@ export async function salvarRecebimentoManual(id: string, _estado: { erro?: stri
         data: {
           id, contratoId: contrato.id, empreendimentoId, valor: valor - iptu - cond, iptu, cond, recebido, via,
           taxaComissaoBps: await taxaComissaoParaMes(mes, empreendimentoId, tx),
-          criadoManualBrisa: true, vencimentoManual: vencimento, mesLancamento: mes, competencia: mes,
+          criadoManualBrisa: true, aluguelFiscal: aluguel, vencimentoManual: vencimento, mesLancamento: mes, competencia: mes,
           dataPagamento: dataPagamento || null, observacao: descricao,
         },
       });
       if (recebido !== null) await registrarEntrada(tx, { id, recebimentoId: id, data: dataPagamento, valor: recebido, descricao });
+      if (aluguel) await faturarAluguel(tx, "RECEBIMENTO", id, recebido === valor ? dataPagamento : null);
       return null;
     });
     if (erro) return { erro };
@@ -190,11 +203,13 @@ export async function registrarBaixaRecebimentoManual(recebimentoId: string, id:
     const erro = await prisma.$transaction(async tx => {
       const titulo = await tx.recebimento.findFirst({
         where: { id: recebimentoId, criadoManualBrisa: true },
-        select: { mesLancamento: true, valor: true, iptu: true, cond: true, recebido: true, observacao: true },
+        select: { mesLancamento: true, valor: true, iptu: true, cond: true, recebido: true, observacao: true, aluguelFiscal: true },
       });
       if (!await recursoEstaAtivo(tx, "TITULO", `BRISA:RECEBER:${recebimentoId}`)) return "Conta indisponível.";
       if (!titulo) {
-        const conta = await tx.contaReceberContratoLegado.findUnique({ where: { id: recebimentoId } });
+        const conta = await tx.contaReceberContratoLegado.findUnique({
+          where: { id: recebimentoId }, include: { aluguel: { select: { contaId: true } } },
+        });
         if (!conta || conta.restrito && acesso.perfil !== "ADMINISTRADOR") return "Conta indisponível.";
         if (await mesFechado(tx, conta.competencia, data)) return "O mês da conta ou do recebimento está fechado.";
         const recebido = conta.recebido + valor;
@@ -206,6 +221,9 @@ export async function registrarBaixaRecebimentoManual(recebimentoId: string, id:
         await registrarEntradaContratoLegado(tx, {
           id, contaId: recebimentoId, dataPagamento: data, valor, descricao: conta.descricao, via, usuarioId: acesso.usuarioId,
         });
+        if (conta.aluguel && recebido === conta.valor) {
+          await registrarEventoDeAluguel(tx, { origem: "CONTA_LEGADO", origemId: recebimentoId, evento: "QUITACAO", data, canal: "BRISA" });
+        }
         return null;
       }
       if (acesso.perfil !== "ADMINISTRADOR" && contemComissaoRestrita(titulo.observacao)) return "Conta indisponível.";
@@ -218,6 +236,9 @@ export async function registrarBaixaRecebimentoManual(recebimentoId: string, id:
       });
       if (atualizado.count !== 1) return "A conta mudou ou tem uma operação bancária vinculada. Atualize e confira o saldo.";
       await registrarEntrada(tx, { id, recebimentoId, data, valor, descricao: titulo.observacao ?? "Conta a receber" });
+      if (titulo.aluguelFiscal && recebido === titulo.valor + titulo.iptu + titulo.cond) {
+        await registrarEventoDeAluguel(tx, { origem: "RECEBIMENTO", origemId: recebimentoId, evento: "QUITACAO", data, canal: "BRISA" });
+      }
       return null;
     });
     if (erro) return { erro };
@@ -298,6 +319,11 @@ export async function registrarBaixaRecebimentoWidesys(tituloId: string, id: str
         id, tituloId, lancamentoCaixaId: id, valor, dataPagamento, via, usuarioId: acesso.usuarioId, restrito, criadoEm: new Date(),
         valorDevidoOrigemNaBaixa, valorPagoOrigemNaBaixa, valorAbertoOrigemNaBaixa,
       } });
+      // A primeira baixa fixa o saldo original. As importações posteriores
+      // podem já espelhar parte das baixas locais e não são somadas de novo.
+      if (totalBrisa + valor === valorAbertoOrigemNaBaixa && !restrito && await ehAluguelImportado(tx, tituloId)) {
+        await registrarEventoDeAluguel(tx, { origem: "TITULO_WIDESYS", origemId: tituloId, evento: "QUITACAO", data: dataPagamento, canal: "BRISA" });
+      }
       return null;
     });
     if (erro) return { erro };

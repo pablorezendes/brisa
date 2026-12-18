@@ -25,7 +25,10 @@ import {
   RE_MES,
 } from "@/lib/consultas/locacao";
 import { obterEstadoConfiguracaoSicoob } from "@/lib/integracoes/sicoob";
+import { prisma } from "@/lib/db";
+import { filaBoletosAluguel } from "@/lib/consultas/boletos-aluguel";
 import {
+  emitirBoleto,
   liberarEmissaoInconclusiva,
   sincronizarBoleto,
   sincronizarTodosBoletos,
@@ -81,6 +84,8 @@ export default async function PaginaBoletos({
   await exigirPaginaAcesso("/financeiro/boletos");
   const acesso = await acessoAtual();
   const perfisBanco = ["ADMINISTRADOR", "FINANCEIRO", "OPERADOR"];
+  const habilitada = process.env.SICOOB_BOLETOS_ALUGUEL === "1";
+  const permiteEmitir = habilitada && podeExibirAcao(acesso, { permissao: "boletos.emitir", perfis: perfisBanco });
   const permiteSincronizar = podeExibirAcao(acesso, { permissao: "boletos.sincronizar", perfis: perfisBanco });
   const permiteConciliar = podeExibirAcao(acesso, { permissao: "pagamentos.conciliar", perfis: ["ADMINISTRADOR", "FINANCEIRO"] });
   const permiteConfigurar = podeExibirAcao(acesso, { permissao: ["integracoes.gerenciar", "boletos.configurar", "contas.editar"], perfis: ["ADMINISTRADOR"] });
@@ -93,6 +98,7 @@ export default async function PaginaBoletos({
     : "todos";
   const dados = await dadosPaginaBoletos(mes, filtro);
   const configuracao = obterEstadoConfiguracaoSicoob();
+  const fila = permiteEmitir ? await filaBoletosAluguel(prisma, mes, configuracao) : null;
   const boletos = dados.boletos;
   const selecionado = sp.boleto
     ? dados.boletos.find((boleto) => boleto.id === sp.boleto)
@@ -161,7 +167,47 @@ export default async function PaginaBoletos({
         </div>
       </Card>
 
-      <Card className="mb-5 p-4">
+      {fila && <Card className="mb-5 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-tinta">Emitir boletos de aluguel · {formatarCompetencia(mes)}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-tinta-suave">
+              Só entram aluguéis de contratos do Brisa, sem pagamentos ou boletos anteriores, com vencimento a partir de hoje.
+              Os contratos importados do Widesys ficam fora desta fila.
+            </p>
+          </div>
+          {permiteConfigurar && <Link href="/integracoes/sicoob" className={btnSecundario}>Configuração bancária</Link>}
+        </div>
+        {fila.aviso || !fila.itens.length ? <p className="mt-3 text-xs font-medium text-tinta">
+          {fila.aviso ?? "Nenhum aluguel disponível para a primeira emissão neste mês."}
+        </p> : <ul className="mt-3 divide-y divide-contorno border-t border-contorno">
+          {fila.itens.map(item => <li key={item.id} className="grid min-w-0 gap-3 py-3 text-xs lg:grid-cols-[minmax(0,1fr)_auto_minmax(16rem,24rem)]">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <p className="font-semibold text-tinta">{item.pagador}</p>
+              <p className="mt-1 text-tinta-suave">{item.unidade}</p>
+            </div>
+            <div>
+              <strong><Sigilo><Dinheiro centavos={item.total} /></Sigilo></strong>
+              <p className="mt-1 text-tinta-suave">Vencimento em {formatarDataBR(item.vencimento)}</p>
+            </div>
+            {item.bloqueio ? <p className="text-amber-800">{item.bloqueio}</p> : <details>
+              <summary className="cursor-pointer font-semibold text-oliva-escura">Revisar e emitir boleto</summary>
+              <form className="mt-2 space-y-3 rounded-lg border border-contorno bg-fundo p-3 leading-relaxed"
+                action={emitirBoleto.bind(null, { id: item.id, mes, versao: item.versao })}>
+                <p className="font-semibold text-tinta">{fila.conta?.apelido} · Produção · {item.protesto}</p>
+                <label className="flex cursor-pointer items-start gap-2">
+                  <input type="checkbox" name="confirmar" value="sim" required className="mt-0.5 size-4 shrink-0 accent-oliva-escura" />
+                  <span>Conferi o pagador, o valor e o vencimento. Não há outra cobrança no Widesys ou no banco.
+                    Autorizo registrar este boleto real no Sicoob.</span>
+                </label>
+                <button type="submit" className={btnPrimario}>Emitir boleto no Sicoob</button>
+              </form>
+            </details>}
+          </li>)}
+        </ul>}
+      </Card>}
+
+      {!habilitada && <Card className="mb-5 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-bold text-tinta">Cobranças novas no Widesys</h2>
@@ -171,7 +217,7 @@ export default async function PaginaBoletos({
           </div>
           {permiteConfigurar && <Link href="/integracoes/sicoob" className={btnSecundario}>Configuração bancária</Link>}
         </div>
-      </Card>
+      </Card>}
 
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi rotulo="Em aberto" valor={dados.kpis.emAberto} nivel="info" ajuda="Boletos registrados e ainda não liquidados." />

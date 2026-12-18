@@ -41,8 +41,9 @@ export function FormularioReceber({ acao, cancelar, contratos, empreendimentos, 
       {contratoId && <fieldset className="rounded-xl border border-contorno p-4 sm:col-span-2">
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input type="checkbox" name="aluguel" value="sim" checked={aluguel} onChange={e => setAluguel(e.target.checked)} />
-          {importado ? "Esta cobrança inclui aluguel" : "Informar IPTU ou condomínio do aluguel"}
+          Esta cobrança inclui aluguel
         </label>
+        <p className="mt-1 text-xs text-tinta-suave">Marque também para aluguel sem IPTU ou condomínio. A automação fiscal, quando configurada, usa esta indicação.</p>
         {aluguel && <div className="mt-3 grid gap-3 sm:grid-cols-2">
           {importado && <label className="text-sm font-semibold sm:col-span-2">Empreendimento do aluguel
             <select required className={campoConta} name="empreendimentoId" defaultValue="">

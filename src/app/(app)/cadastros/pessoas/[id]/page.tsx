@@ -129,6 +129,8 @@ export default async function PaginaDetalhePessoa({
       {edicao && perfil && <FormularioPessoa retorno={caminho} pessoa={{
         id, perfil, nome: pessoa.nome, cpfCnpj: edicao.cpfCnpj,
         email: pessoa.emails[0]?.email, telefone: pessoa.telefones[0]?.telefone,
+        cep: pessoa.cep, endereco: pessoa.endereco, numeroEndereco: pessoa.numeroEndereco,
+        complementoEndereco: pessoa.complementoEndereco, bairro: pessoa.bairro, cidade: pessoa.cidade, uf: pessoa.uf,
         atualizadoEm: pessoa.atualizadoEm,
       }} />}
 
@@ -204,18 +206,20 @@ export default async function PaginaDetalhePessoa({
           </div>
         </Card>
 
-        {!brisa && <><Card className="overflow-hidden">
+        <Card className="overflow-hidden">
           <CardTitle icone="unidades">Endereço</CardTitle>
           <dl className="grid px-4 sm:grid-cols-2 sm:gap-x-6 sm:px-5">
             <DataField rotulo="Logradouro" valor={endereco} sigiloso />
             <DataField rotulo="Bairro · cidade · UF" valor={localidade} sigiloso />
             <DataField rotulo="CEP" valor={pessoa.cep} sigiloso />
-            <DataField rotulo="Nacionalidade" valor={pessoa.nacionalidade} />
-            <DataField rotulo="Naturalidade" valor={pessoa.naturalidade} />
+            {!brisa && <>
+              <DataField rotulo="Nacionalidade" valor={pessoa.nacionalidade} />
+              <DataField rotulo="Naturalidade" valor={pessoa.naturalidade} />
+            </>}
           </dl>
         </Card>
 
-        <Card className="overflow-hidden">
+        {!brisa && <Card className="overflow-hidden">
           <CardTitle icone="cadastros">Proveniência</CardTitle>
           <div className="p-4 sm:p-5">
             <div className="rounded-lg border border-azul/20 bg-azul/5 p-3 text-[11px] leading-relaxed text-tinta-suave">
@@ -228,7 +232,7 @@ export default async function PaginaDetalhePessoa({
               <DataField rotulo="Website" valor={pessoa.website} />
             </dl>
           </div>
-        </Card></>}
+        </Card>}
       </div>
     </div>
   );

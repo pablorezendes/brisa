@@ -126,4 +126,41 @@ describe("pessoas e empresas", () => {
     await expect(salvarPessoaBrisa(db, dados, { id: "invalido" }, "FIADOR")).rejects.toMatchObject({ codigo: "SEM_PERMISSAO" });
     expect(await db.pessoa.count()).toBe(1);
   });
+
+  const enderecoFiscal = {
+    cep: "74000-000", endereco: " Rua Teste ", numeroEndereco: "12", complementoEndereco: "Sala 3",
+    bairro: "Centro", cidade: "Goiânia", uf: "go",
+  };
+
+  it("grava endereço e e-mail principal do proprietário, preservando-os na edição rápida do fornecedor", async () => {
+    const dados = { ...entrada({ cpfCnpj: "12.345.678/0001-95" }), enderecoFiscal };
+    const p = await salvarPessoaBrisa(db, dados, admin, "PROPRIETARIO");
+    expect((await salvarPessoaBrisa(db, dados, admin, "PROPRIETARIO")).id).toBe(p.id);
+    await expect(salvarPessoaBrisa(db, { ...dados, enderecoFiscal: { ...enderecoFiscal, bairro: "Outro" } }, admin, "PROPRIETARIO"))
+      .rejects.toMatchObject({ codigo: "REQUISICAO_REUTILIZADA" });
+    const editada = await salvarPessoaBrisa(db, {
+      ...dados, id: p.id, atualizadoEm: p.atualizadoEm, email: "Dono@example.test",
+      enderecoFiscal: { ...enderecoFiscal, numeroEndereco: "24", complementoEndereco: "" },
+    }, admin, "PROPRIETARIO");
+    await vincularPessoaFornecedor(db, p.id, admin);
+    await salvarFornecedor(db, entrada({
+      id: p.id, atualizadoEm: editada.atualizadoEm, nome: "Teste atualizado", cpfCnpj: editada.cpfCnpj, email: editada.email,
+    }), admin);
+    expect(await db.pessoa.findUniqueOrThrow({ where: { id: p.id }, include: { emails: true } })).toMatchObject({
+      ...enderecoFiscal, cep: "74000000", endereco: "Rua Teste", uf: "GO", numeroEndereco: "24", complementoEndereco: null,
+      cpfCnpj: "12345678000195", emails: [{ principal: true, email: "dono@example.test" }],
+    });
+    expect(await db.pessoa.count()).toBe(1);
+  });
+
+  it("rejeita CEP e UF inválidos e protege o proprietário importado", async () => {
+    const dados = { ...entrada(), enderecoFiscal };
+    await expect(salvarPessoaBrisa(db, { ...dados, enderecoFiscal: { ...enderecoFiscal, cep: "74000-00" } }, admin, "PROPRIETARIO"))
+      .rejects.toMatchObject({ codigo: "CEP_INVALIDO" });
+    await expect(salvarPessoaBrisa(db, { ...dados, enderecoFiscal: { ...enderecoFiscal, uf: "XX" } }, admin, "PROPRIETARIO"))
+      .rejects.toMatchObject({ codigo: "UF_INVALIDA" });
+    const id = await pessoaLegada({ papel: "PROPRIETARIO" });
+    await expect(salvarPessoaBrisa(db, { ...dados, id }, admin, "PROPRIETARIO")).rejects.toMatchObject({ codigo: "ORIGEM_PROTEGIDA" });
+    expect(await db.pessoa.findUniqueOrThrow({ where: { id } })).toMatchObject({ cep: null, endereco: null, snapshotHash: "original" });
+  });
 });

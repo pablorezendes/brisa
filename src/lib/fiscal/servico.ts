@@ -43,6 +43,9 @@ export async function salvarConfiguracaoFiscal(dados: AtualizacaoConfiguracao) {
       if (existeNota && (atual.emitenteCnpj !== base.emitenteCnpj || anterior.serieDps !== proximo.serieDps)) throw new ErroFiscal("Emitente e série não podem ser trocados após reservar documentos. Solicite implantação de outro perfil fiscal.");
       if (Number(proximo.proximoDps) < Number(anterior.proximoDps)) throw new ErroFiscal("O próximo DPS não pode retroceder. Numerações reservadas nunca são reutilizadas.");
     }
+    if (atual && (!dados.habilitada || hashConfiguracaoFiscal(atual) !== hashConfiguracaoFiscal(base))) {
+      await tx.automacaoFiscal.updateMany({ where: { id: "goiania", ativa: true }, data: { ativa: false } });
+    }
     await tx.configuracaoFiscal.upsert({ where: { id: "goiania" }, create: { id: "goiania", ...base, habilitada: dados.habilitada, homologacaoValidada: dados.homologacaoValidada, atualizadoPor: sessao.sub }, update: { ...base, habilitada: dados.habilitada, homologacaoValidada: dados.homologacaoValidada, atualizadoPor: sessao.sub } });
   });
 }
@@ -54,7 +57,10 @@ export async function salvarRascunhoFiscal(dados: RascunhoFiscal, id?: string, v
     if (id) await exigirNotaAtiva(tx, id);
     const config = await tx.configuracaoFiscal.findUnique({ where: { id: "goiania" } });
     if (!config) throw new ErroFiscal("Cadastre primeiro o emitente e o enquadramento fiscal.");
+    if (lerParametrosFiscais(config.parametros).codigoTributacaoNacional === "990301")
+      throw new ErroFiscal("Use a configuração de locação própria por contrato para informar o imóvel e a tributação correta.");
     const origemChave = textoFiscal(dados.origemChave, "Identificador da prestação", 140).normalize("NFKC").toUpperCase().replace(/\s+/g, " ");
+    if (origemChave.startsWith("ALUGUEL/")) throw new ErroFiscal("Identificador reservado à automação. Consulte a fila de aluguéis.");
     const chaveIdempotencia = chaveFiscal(config, origemChave);
     const existente = await tx.notaFiscalServico.findUnique({ where: { chaveIdempotencia } });
     if (!id && existente) throw new ErroFiscal("Esta prestação já tem um documento neste ambiente. Localize o identificador no histórico e use o mesmo rascunho.");
@@ -74,14 +80,18 @@ export async function salvarRascunhoFiscal(dados: RascunhoFiscal, id?: string, v
       await tx.eventoFiscal.create({ data: { notaFiscalId: atual.id, tipo: "RASCUNHO_CORRIGIDO", mensagem: "Conteúdo corrigido; exige nova aprovação. Referência e DPS preservadas.", usuarioId: sessao.sub } });
       return atual.id;
     }
-    const p: ParametrosFiscais = lerParametrosFiscais(config.parametros);
-    const proximo = Number(p.proximoDps) + 1;
-    if (proximo >= 1_000_000_000_000_000) throw new ErroFiscal("Faixa DPS esgotada.");
-    const reserva = await tx.configuracaoFiscal.updateMany({ where: { id: config.id, atualizadoEm: config.atualizadoEm }, data: { parametros: JSON.stringify({ ...p, proximoDps: String(proximo) }) } });
-    if (!reserva.count) throw new ErroFiscal("Outra reserva DPS ocorreu. Tente salvar o rascunho novamente.");
+    await reservarDps(tx, config);
     const nota = await tx.notaFiscalServico.create({ data: { ...conteudo, chaveIdempotencia, referencia: `BRISA${randomUUID().replaceAll("-", "")}`, emitenteCnpj: config.emitenteCnpj, ambiente: config.ambiente, criadoPor: sessao.sub, eventos: { create: { tipo: "RASCUNHO_CRIADO", mensagem: "DPS reservada e prestação identificada. Nenhuma transmissão realizada.", usuarioId: sessao.sub } } } });
     return nota.id;
   });
+}
+
+export async function reservarDps(tx: Prisma.TransactionClient, config: {id: string; parametros: string; atualizadoEm: Date}) {
+  const p: ParametrosFiscais = lerParametrosFiscais(config.parametros);
+  const proximo = Number(p.proximoDps) + 1;
+  if (proximo >= 1_000_000_000_000_000) throw new ErroFiscal("Faixa DPS esgotada.");
+  const reserva = await tx.configuracaoFiscal.updateMany({ where: { id: config.id, atualizadoEm: config.atualizadoEm }, data: { parametros: JSON.stringify({ ...p, proximoDps: String(proximo) }) } });
+  if (!reserva.count) throw new ErroFiscal("Outra reserva DPS ocorreu. Tente novamente.");
 }
 
 export async function aprovarNotaFiscal(id: string, payloadHash: string, confirmacao: boolean) {
@@ -106,7 +116,7 @@ function guardasEmissao(config: ConfigFiscalBase & { habilitada: boolean; homolo
   if (!infra.token || (ambiente === "PRODUCAO" && (!infra.producaoLiberada || !config.homologacaoValidada))) throw new ErroFiscal("Infraestrutura fiscal ou homologação ainda não liberada.");
 }
 
-async function registrarRetorno(tx: Prisma.TransactionClient, id: string, retorno: RetornoFiscal, usuarioId: string, tipo: string) {
+export async function registrarRetorno(tx: Prisma.TransactionClient, id: string, retorno: RetornoFiscal, usuarioId: string, tipo: string) {
   await tx.notaFiscalServico.update({ where: { id }, data: { status: retorno.status, numero: retorno.numero, codigoVerificacao: retorno.codigoVerificacao, protocolo: retorno.protocolo, urlDocumento: retorno.urlDocumento, erroCodigo: retorno.erroCodigo ?? null, erroMensagem: retorno.erroMensagem ?? null, lockEm: null, consultadoEm: new Date() } });
   await tx.eventoFiscal.create({ data: { notaFiscalId: id, tipo, mensagem: `Resultado: ${retorno.status}${retorno.erroCodigo ? ` · ${retorno.erroCodigo}` : ""}.`, usuarioId } });
 }
@@ -152,7 +162,11 @@ export async function consultarNotaFiscal(id: string) {
     return atual;
   });
   let retorno: RetornoFiscal;
-  try { retorno = await chamarFocusFiscal("CONSULTAR", nota.ambiente, nota.referencia, nota.emitenteCnpj); }
+  try {
+    retorno = nota.origemChave?.startsWith("ALUGUEL/") && JSON.parse(nota.payload).codigo_tributacao_nacional_iss === "990301"
+      ? await chamarFocusFiscal("CONSULTAR", nota.ambiente, nota.referencia, nota.emitenteCnpj, undefined, true)
+      : await chamarFocusFiscal("CONSULTAR", nota.ambiente, nota.referencia, nota.emitenteCnpj);
+  }
   catch { retorno = { status: "INCERTA", erroCodigo: "CONSULTA_INDISPONIVEL", erroMensagem: "Consulta indisponível. Verifique o token deste ambiente no servidor." }; }
   await prisma.$transaction(async (tx) => {
     const atual = await tx.notaFiscalServico.findUnique({ where: { id } });

@@ -4,6 +4,9 @@ import { exigirPermissaoAcesso } from "@/lib/acesso/servidor";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { exigirAcessoFiscal } from "@/lib/fiscal/acesso";
+import { gerenciarAlugueis } from "@/lib/fiscal/gestao-aluguel";
+import { gravarComplemento } from "@/lib/fiscal/complementos";
+import { prisma } from "@/lib/db";
 import { ErroFiscal, PARAMETROS_VAZIOS, ROTA_FISCAL, type ParametrosFiscais, type RascunhoFiscal } from "@/lib/fiscal/dominio";
 import { aprovarNotaFiscal, consultarNotaFiscal, devolverRascunhoFiscal, salvarConfiguracaoFiscal, salvarRascunhoFiscal, transmitirNotaFiscal } from "@/lib/fiscal/servico";
 
@@ -25,6 +28,35 @@ export async function salvarConfiguracao(form: FormData) {
   } catch (e) { erro = e instanceof ErroFiscal ? e.message : "Não foi possível salvar. Atualize a página e tente novamente."; }
   revalidatePath(ROTA_FISCAL);
   redirect(`${ROTA_FISCAL}/configuracao?${new URLSearchParams(erro ? { erro } : { ok: "Configuração salva. Nenhuma nota foi emitida." })}`);
+}
+
+export async function salvarComplemento(form: FormData) {
+  await exigirPermissaoAcesso("fiscal.editar", { global: true });
+  const sessao = await exigirAcessoFiscal();
+  const resultado = new URLSearchParams();
+  try {
+    await prisma.$transaction(tx => gravarComplemento(tx, form, sessao.sub), { timeout: 15000 });
+    resultado.set("ok", "Dados fiscais salvos sem alterar o Widesys. Se houver uma nota pendente, use Revalidar no acompanhamento.");
+  } catch (e) {
+    resultado.set("erro", e instanceof ErroFiscal ? e.message : "Não foi possível salvar o complemento. Confira o cadastro.");
+  }
+  resultado.set("tomador", campo(form,"chave").slice(0,100));
+  revalidatePath(ROTA_FISCAL + "/configuracao");
+  redirect(ROTA_FISCAL + "/configuracao?" + resultado + "#automacao");
+}
+
+export async function alterarAutomacao(form: FormData) {
+  await exigirPermissaoAcesso("fiscal.editar", { global: true });
+  const usuario = await exigirAcessoFiscal();
+  let resultado;
+  try {
+    resultado = new URLSearchParams({ ok: await gerenciarAlugueis(form, usuario.sub) });
+  } catch (e) {
+    resultado = new URLSearchParams({ erro: e instanceof ErroFiscal ? e.message : "Não foi possível atualizar a automação. Confira a seleção e tente novamente." });
+  }
+  revalidatePath(ROTA_FISCAL);
+  revalidatePath(ROTA_FISCAL + "/configuracao");
+  redirect(ROTA_FISCAL + "/configuracao?" + resultado + "#automacao");
 }
 
 export async function salvarRascunho(form: FormData) {

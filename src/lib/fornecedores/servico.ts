@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type Pessoa, type PrismaClient } from "@prisma/client";
 import { carteiraIrrestrita, montarPolitica, perfilSomenteLeitura, pode } from "../acesso/politica";
 import { normalizar } from "../dominio/normalizacao";
 import { filtroGovernanca, recursoEstaAtivo } from "../governanca/filtros";
@@ -89,7 +89,22 @@ export const PAPEIS_CADASTRO = {
   FUNCIONARIO: "Funcionário",
 } as const;
 
-export async function salvarPessoaBrisa(db: PrismaClient, input: SalvarFornecedorEntrada, ator: Ator, perfil: string): Promise<FornecedorCadastro> {
+export type EnderecoPessoa = Pick<Pessoa, "cep" | "endereco" | "numeroEndereco" | "complementoEndereco" | "bairro" | "cidade" | "uf">;
+export const UFS_BRASIL = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+
+function normalizarEndereco(e: EnderecoPessoa): EnderecoPessoa {
+  const cep = texto(e.cep, 10);
+  if (cep && !/^\d{2}\.?\d{3}-?\d{3}$/.test(cep)) throw new ErroFornecedor("CEP_INVALIDO", "Informe um CEP de 8 dígitos.");
+  const uf = texto(e.uf, 2)?.toUpperCase() ?? null;
+  if (uf && !UFS_BRASIL.includes(uf)) throw new ErroFornecedor("UF_INVALIDA", "Escolha uma UF válida.");
+  return {
+    cep: cep?.replace(/\D/g, "") ?? null, uf, cidade: texto(e.cidade, 100),
+    endereco: texto(e.endereco, 255), numeroEndereco: texto(e.numeroEndereco, 60),
+    complementoEndereco: texto(e.complementoEndereco, 156), bairro: texto(e.bairro, 60),
+  };
+}
+
+export async function salvarPessoaBrisa(db: PrismaClient, input: SalvarFornecedorEntrada & { enderecoFiscal?: EnderecoPessoa }, ator: Ator, perfil: string): Promise<FornecedorCadastro> {
   const fornecedor = perfil === "FORNECEDOR";
   if (!fornecedor && !Object.hasOwn(PAPEIS_CADASTRO, perfil)) throw new ErroFornecedor("CAMPO_INVALIDO", "Escolha o tipo de cadastro.");
   if (!input || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.requestId)) throw new ErroFornecedor("REQUISICAO_INVALIDA", "Reabra o cadastro e tente novamente.");
@@ -98,7 +113,10 @@ export async function salvarPessoaBrisa(db: PrismaClient, input: SalvarFornecedo
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ErroFornecedor("EMAIL_INVALIDO", "Confira o e-mail informado.");
   if (telefone && (!telefoneNorm || telefoneNorm.length < 8 || telefoneNorm.length > 15 || !/^[+()\d\s.-]+$/.test(telefone))) throw new ErroFornecedor("TELEFONE_INVALIDO", "Confira o telefone informado.");
   const id = input.id ? texto(input.id, 100, true)! : `${fornecedor ? "fornecedor" : "pessoa"}-${input.requestId}`;
-  const dados = { nome, cpfCnpj, email, telefone, ...(fornecedor ? {} : { perfil }) };
+  // O formulário rápido de fornecedor não envia endereço. Nesse caso os
+  // campos de endereço da pessoa não devem ser alterados.
+  const endereco = input.enderecoFiscal ? normalizarEndereco(input.enderecoFiscal) : {};
+  const dados = { nome, cpfCnpj, email, telefone, ...(fornecedor ? {} : { perfil }), ...endereco };
   try {
     return await db.$transaction(async tx => {
       await autorizar(tx, ator, true);
@@ -112,7 +130,7 @@ export async function salvarPessoaBrisa(db: PrismaClient, input: SalvarFornecedo
       }
       if (atual && (atual.atualizadoEm.toISOString() !== input.atualizadoEm || !await tx.pessoaPapel.count({ where: { pessoaId: id, papel: perfil } }))) throw new ErroFornecedor("VERSAO_DESATUALIZADA", "O cadastro mudou. Atualize a lista antes de editar novamente.");
       await conferirDuplicadas(tx, cpfCnpj, id);
-      const info = { nome, nomeNorm: normalizar(nome), cpfCnpj, tipoPessoa: cpfCnpj?.length === 14 ? "JURIDICA" : cpfCnpj?.length === 11 ? "FISICA" : "DESCONHECIDA", snapshot: JSON.stringify(dados), snapshotHash: hash(dados) };
+      const info = { nome, nomeNorm: normalizar(nome), cpfCnpj, ...endereco, tipoPessoa: cpfCnpj?.length === 14 ? "JURIDICA" : cpfCnpj?.length === 11 ? "FISICA" : "DESCONHECIDA", snapshot: JSON.stringify(dados), snapshotHash: hash(dados) };
       if (atual) await tx.pessoa.update({ where: { id }, data: { ...info, legadoId: cpfCnpj ? `DOCUMENTO:${cpfCnpj}` : id } });
       else {
         await tx.pessoa.create({ data: { id, origem: "BRISA", legadoId: cpfCnpj ? `DOCUMENTO:${cpfCnpj}` : id, ...info, criadoPorOrigem: ator.id } });
