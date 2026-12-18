@@ -9,6 +9,7 @@ export const metadata = { title: "Como funciona — Brisa" };
 const consultas = [
   { href: "/cadastros", titulo: "Cadastros", descricao: "Escolha o tipo de cadastro e use Ver lista para encontrar um registro existente." },
   { href: "/executivo", titulo: "Executivo", descricao: "Escolha o mês ou período para acompanhar o saldo, as entradas, as saídas e os recebimentos." },
+  { href: "/indicadores", titulo: "Indicadores", descricao: "Escolha o período e os gráficos que deseja apresentar aos sócios. Confira a seleção antes de abrir em tela cheia." },
   { href: "/recebimentos", titulo: "Contas a receber", descricao: "Busque pelo nome do cliente e confira o saldo de cada cobrança." },
   { href: "/financeiro/contas-a-pagar", titulo: "Contas a pagar", descricao: "Nas contas do Widesys, encontre o fornecedor e clique em Registrar pagamento. Para pagar parte, reduza o valor. Se já lançou a saída no caixa, marque essa opção para vinculá-la." },
   { href: "/caixa", titulo: "Entradas e saídas", descricao: "Confira os movimentos do caixa por data." },

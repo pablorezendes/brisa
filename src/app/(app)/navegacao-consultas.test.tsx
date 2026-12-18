@@ -61,6 +61,7 @@ describe("ajuda e relatórios levam a tarefas disponíveis", () => {
     usarPerfil("FINANCEIRO");
     const ajuda = renderToStaticMarkup(await Ajuda());
     const relatorios = renderToStaticMarkup(await Relatorios(periodo));
+    expect(ajuda).toContain('href="/indicadores"');
     expect(ajuda).toContain('href="/carteira"');
     expect(ajuda).not.toContain('href="/caixa"');
     expect(ajuda).not.toContain('href="/recebimentos"');
@@ -68,6 +69,7 @@ describe("ajuda e relatórios levam a tarefas disponíveis", () => {
     expect(relatorios).toContain('href="/executivo?mes=2026-12"');
     await expect(Inadimplencia(periodo)).rejects.toThrow("/relatorios?indisponivel=1&mes=2026-12");
     usarPerfil("FINANCEIRO", { permissoesNegadas: '["painel.ver"]' });
+    expect(renderToStaticMarkup(await Ajuda())).not.toContain('href="/indicadores"');
     await expect(Resultado(periodo)).rejects.toThrow("/relatorios?indisponivel=1&mes=2026-12");
     const semPainel = renderToStaticMarkup(await Relatorios(periodo));
     expect(semPainel).not.toContain('href="/executivo');

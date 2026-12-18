@@ -37,6 +37,7 @@ const MENU: { titulo: string; itens: EntradaMenu[] }[] = [
     itens: [
       { tipo: "link", href: "/carteira", rotulo: "Minha carteira", icone: "empreendimentos" },
       { tipo: "link", href: "/executivo", rotulo: "Executivo", icone: "executivo" },
+      { tipo: "link", href: "/indicadores", rotulo: "Indicadores", icone: "indicadores" },
     ],
   },
   {

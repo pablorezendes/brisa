@@ -23,6 +23,24 @@ beforeEach(() => {
   mocks.pathname.mockReturnValue("/financeiro");
 });
 
+describe("apresentação de indicadores", () => {
+  it("destaca Indicadores depois de Executivo e identifica o contexto Visão", () => {
+    mocks.pathname.mockReturnValue("/indicadores");
+    const html = renderizar();
+    const nav = html.slice(html.indexOf("<nav "), html.indexOf("</nav>"));
+    const links = [...nav.matchAll(/href="([^"]+)"/g)].map(link => link[1]);
+    expect(links.slice(0, 3)).toEqual(["/carteira", "/executivo", "/indicadores"]);
+    expect(nav.match(/<a\b[^>]*href="\/indicadores"[^>]*>/)?.[0]).toContain('aria-current="page"');
+    expect(html).toContain('<span class="font-medium">Visão</span>');
+    expect(html).toContain('<span class="font-semibold text-[#25383b]">Indicadores</span>');
+  });
+
+  it("oculta a apresentação para usuários com carteira restrita", () => {
+    const html = renderizar({ perfil: "FINANCEIRO", acessoGlobal: false });
+    expect(html).not.toContain('href="/indicadores"');
+  });
+});
+
 describe("acesso direto à Contabilidade", () => {
   it("destaca o módulo no menu com um link e identifica o destino atual", () => {
     mocks.pathname.mockReturnValue("/contabilidade");

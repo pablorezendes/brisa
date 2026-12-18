@@ -52,6 +52,23 @@ describe("livros contábeis", () => {
   });
 });
 describe("permissões e navegação", () => {
+  it.each([
+    { perfil: "ADMINISTRADOR", permitido: true },
+    { perfil: "FINANCEIRO", permitido: true },
+    { perfil: "FINANCEIRO", permissoesNegadas: '["painel.ver"]', permitido: false },
+    { perfil: "FINANCEIRO", acessoGlobal: false, permitido: false },
+    { perfil: "FINANCEIRO", regrasAcesso: [{ tipo: "EMPREENDIMENTO", recursoId: "e", efeito: "BLOQUEAR" }], permitido: false },
+    { perfil: "OPERADOR", permitido: false },
+    { perfil: "OPERADOR", permissoesExtras: '["painel.ver"]', permitido: true },
+    { perfil: "SOCIO", permitido: false },
+    { perfil: "CONTABILIDADE", permissoesExtras: '["painel.ver"]', permitido: false },
+  ])("aplica a mesma regra ao Executivo e a Indicadores no menu e na URL direta %#", ({ permitido, ...dados }) => {
+    const p = montarPolitica(usuario({ acessoGlobal: true, ...dados }));
+    for (const rota of ["/executivo", "/indicadores"]) {
+      expect(podeAbrirRota(p, rota)).toBe(permitido);
+      expect(podeNavegar(navegacaoAcesso(p), rota)).toBe(permitido);
+    }
+  });
   it("fornecedores exige acesso sensível e carteira global também na navegação", () => {
     const rota = "/cadastros/fornecedores";
     const permitido = montarPolitica(usuario({ acessoGlobal: true, permissoesExtras: '["cadastros.sensiveis"]' }));

@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 export type IconeMenuNome =
   | "inicio"
   | "executivo"
+  | "indicadores"
   | "cadastros"
   | "financeiro"
   | "contabilidade"
@@ -72,6 +73,12 @@ const DESENHOS: Record<IconeMenuNome, ReactNode> = {
       <rect x="14" y="3" width="7" height="4" rx="1.5" />
       <rect x="14" y="11" width="7" height="10" rx="1.5" />
       <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  indicadores: (
+    <>
+      <path d="M2 4h20M4 4v12h16V4M12 16v3m-4 2 4-2 4 2" />
+      <path d="m7 12 3-3 3 2 4-4" />
     </>
   ),
   executivo: (

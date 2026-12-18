@@ -1,7 +1,7 @@
 /** Política pura compartilhada pela navegação e pelas guardas do servidor. */
 export const PERMISSOES_ACESSO = {
   "carteira.ver": "Consultar carteira autorizada",
-  "painel.ver": "Consultar visão geral e executivo",
+  "painel.ver": "Consultar visão geral, executivo e indicadores",
   "cadastros.ver": "Consultar cadastros",
   "cadastros.sensiveis": "Consultar documentos e contatos pessoais",
   "cadastros.editar": "Criar e editar cadastros",
@@ -116,7 +116,8 @@ const ROTAS: Array<[string, PermissaoAcesso]> = [
   ["/recebimentos", "financeiro.ver"], ["/contratos", "contratos.ver"], ["/unificacao", "unificacao.ver"],
   ["/caixa", "caixa.ver"], ["/temporada", "temporada.ver"], ["/relatorios", "relatorios.ver"],
   ["/paineis/cobranca", "financeiro.ver"], ["/paineis/empreendimentos", "relatorios.ver"],
-  ["/paineis/caixa", "caixa.ver"], ["/paineis/temporada", "temporada.ver"], ["/executivo", "painel.ver"],
+  ["/paineis/caixa", "caixa.ver"], ["/paineis/temporada", "temporada.ver"],
+  ["/executivo", "painel.ver"], ["/indicadores", "painel.ver"],
 ];
 export function permissaoDaRota(path: string): PermissaoAcesso | null {
   if (path === "/") return "painel.ver";
