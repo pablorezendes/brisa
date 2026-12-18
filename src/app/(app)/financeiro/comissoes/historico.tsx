@@ -135,16 +135,37 @@ function Titulos({ itens, abrir }: { itens: ItemHistorico[]; abrir: (itens: Item
 }
 
 function Composicao({ item }: { item: ItemHistorico }) {
+  const evidencia = item.evidencia?.trim();
   const dados = [
     ["Aluguel", item.aluguel], ["IPTU", item.iptu], ["Condomínio", item.cond],
     ["Outros", item.outros], ["Acréscimos", item.acrescimos], ["Descontos", item.abatimento],
     ["Recebido", item.recebido], ["Base da comissão", item.base], ["Comissão", item.comissao],
   ] as const;
-  return <dl className="grid grid-cols-2 gap-3 rounded-lg bg-fundo p-3 sm:grid-cols-3">
-    {dados.map(([nome, quantia]) => <div key={nome}>
-      <dt className="text-xs text-tinta-suave">{nome}</dt><dd className="font-semibold">{valor(quantia)}</dd>
-    </div>)}
-  </dl>;
+  return <>
+    {evidencia && normalizar(evidencia) !== normalizar(item.motivo) && (
+      <aside aria-label="Conferência da baixa no Widesys" className="mb-2 rounded-lg border border-contorno px-3 py-2">
+        <p className="text-xs font-semibold text-oliva">Conferência da baixa no Widesys</p>
+        <p className="mt-1 break-words text-sm leading-relaxed">{evidencia}</p>
+      </aside>
+    )}
+    <dl className="grid grid-cols-2 gap-3 rounded-lg bg-fundo p-3 sm:grid-cols-3">
+      {dados.map(([nome, quantia]) => <div key={nome}>
+        <dt className="text-xs text-tinta-suave">{nome}</dt><dd className="font-semibold">{valor(quantia)}</dd>
+      </div>)}
+    </dl>
+  </>;
+}
+
+export function DetalhesRecebimentos({ itens }: { itens: ItemHistorico[] }) {
+  if (itens.length === 0) return null;
+  if (itens.length === 1) return <Composicao item={itens[0]} />;
+  return <details>
+    <summary className="cursor-pointer font-semibold text-oliva">Ver os {itens.length} títulos, valores e baixas</summary>
+    {itens.map(i => <section className="mt-3" key={i.id}>
+      <h3 className="mb-1 break-words text-xs font-semibold">#{i.legadoId} · {formatarCompetencia(i.mes)} · {i.imovel || i.plano}</h3>
+      <Composicao item={i} />
+    </section>)}
+  </details>;
 }
 
 function lerBase(texto: string) {
@@ -215,20 +236,14 @@ function Conferencia({ itens, empreendimentos, fechar }: Props & { fechar: (avis
           <p className="flex-1 basis-60 font-semibold">{primeiro.motivo}</p>
           <BotaoSigilo />
         </div>
-        {lote ? <>
+        {lote && (
           <div className="rounded-lg bg-fundo p-3">
             <p>Base total de aluguel <strong>{valor(base)}</strong></p>
             <p className="mt-1 text-xs text-tinta-suave">Somente títulos com base identificada e mês aberto. As bases individuais serão mantidas.</p>
           </div>
-          <details>
-            <summary className="cursor-pointer font-semibold text-oliva">Ver os {itens.length} títulos e seus valores</summary>
-            {itens.map(i => <div className="mt-3" key={i.id}>
-              <p className="mb-1 break-words text-xs font-semibold">#{i.legadoId} · {formatarCompetencia(i.mes)} · {i.imovel || i.plano}</p>
-              <Composicao item={i} />
-            </div>)}
-          </details>
-        </> : <>
-          <Composicao item={primeiro} />
+        )}
+        <DetalhesRecebimentos itens={itens} />
+        {!lote && <>
           {primeiro.taxaBps !== null && <p>Taxa aplicada <strong><Sigilo>{percentual(primeiro.taxaBps)}%</Sigilo></strong></p>}
           {primeiro.fechado && <p className="font-semibold">Competência fechada. Título disponível apenas para consulta.</p>}
         </>}

@@ -70,6 +70,19 @@ const naoLocacao = /^(?:dl|rc|acordo|consorcio|(?:receb_)?(?:emprestimo|ressarci
 const sinalLocacao = /(?:^|_)(?:aluguel|alugueis|locacao|condominio|iptu)(?:_|$)/;
 const rotulosPlano = ["plano_conta_ordenar_tabela_por_plano_conta", "plano_conta_rotulo", "planoconta_rotulo"];
 const parcela = /^(iptu_administrado|condominio_administrado|conta_de_agua_administrada|bonificacao_ate_o_vencimento)(?:_\d+_\d+)?$/;
+export const REPASSE_MISTO = "Há IPTU e condomínio juntos na mesma parcela.";
+export const SEM_ALUGUEL_EXPLICITO = "Aluguel não identificado no detalhe.";
+
+export function tarifaIntegral(t: Titulo) {
+  const c = lerCampos(t.snapshot);
+  if (!c || !t.valorDevido || t.juros || t.multa || t.desconto) return false;
+  const tarifa = "valor_administracao_de_tarifa_bancaria";
+  const totais = new Set(["valor_recebido", "valor_devido_ordenar_tabela_por_valor_devido", "valor_pago_ordenar_tabela_por_valor_pago"]);
+  if (Object.keys(c).some(k => k !== tarifa && !totais.has(k) && /^(valor_|iptu|condominio|conta_de_agua|tarifa|bonificacao)/.test(k))) return false;
+  return valorUnico(c[tarifa]) === t.valorDevido && valorUnico(c.valor_recebido) === t.valorDevido
+    && [...totais].every(k => !Object.hasOwn(c, k) || valorUnico(c[k]) === t.valorDevido)
+    && ["mora", "juros", "multa", "desconto"].every(k => !Object.hasOwn(c, k) || valorUnico(c[k]) === 0);
+}
 
 /** Reconstrói a cobrança original em centavos. Uma baixa, o valor recebido e o
  * controle de multa/juros nunca são parcelas adicionais da composição. */
@@ -101,7 +114,7 @@ export function lerComposicao(t: Titulo): ComposicaoWidesys {
     && !nomes.some(k => sinalLocacao.test(k) || referenciaLocacao(k))) {
     return { ...r, semAluguel: true };
   }
-  if (alugueis.length !== 1) return duvida(alugueis.length ? "Mais de um valor de aluguel no título." : "Aluguel não identificado no detalhe.");
+  if (alugueis.length !== 1) return duvida(alugueis.length ? "Mais de um valor de aluguel no título." : SEM_ALUGUEL_EXPLICITO);
   if (!/^aluguel_.+/.test(plano) || alugueis[0] !== "valor_" + plano) {
     return duvida("O plano de contas não confirma o aluguel.");
   }
@@ -132,7 +145,7 @@ export function lerComposicao(t: Titulo): ComposicaoWidesys {
     else if (tipo === "iptu_administrado") r.iptu += valor;
     else if (tipo === "condominio_administrado") r.cond += valor;
     else r.outros += valor;
-    if (misto) r.motivo = "Há IPTU e condomínio juntos na mesma parcela.";
+    if (misto && !r.motivo) r.motivo = REPASSE_MISTO;
     if (correcao) r.motivo = "Confira a bonificação referente ao IPTU.";
   }
   if (desconto && r.abatimento && desconto !== r.abatimento) return duvida("Confira o desconto e as bonificações.");

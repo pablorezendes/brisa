@@ -6,6 +6,7 @@ export type ItemHistorico = {
   empreendimentoId: string | null; empreendimento: string | null;
   estado: "AUTOMATICO" | "REVISADO" | "PENDENTE" | "FORA";
   motivo: string; manual: boolean; fechado: boolean;
+  evidencia?: string;
 };
 
 export type EscolhaHistorico = {

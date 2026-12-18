@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ItemHistorico } from "@/lib/comissoes/historico-tipos";
-import { HistoricoWidesys } from "./historico";
+import { DetalhesRecebimentos, HistoricoWidesys } from "./historico";
 
 vi.mock("./actions", () => ({ revisarHistorico: vi.fn() }));
 
@@ -19,6 +19,35 @@ function exibir(...itens: ItemHistorico[]) {
 }
 
 describe("Histórico de comissões do Widesys", () => {
+  it("mostra a evidência apenas nos detalhes e mantém os valores protegidos", () => {
+    const evidencia = "O movimento #30 corresponde à baixa do contrato #8.";
+    const item = titulo("1", { evidencia });
+    expect(exibir(item)).not.toContain(evidencia);
+    const html = renderToStaticMarkup(<DetalhesRecebimentos itens={[item]} />);
+    expect(html).toContain("Conferência da baixa no Widesys");
+    expect(html).toContain(evidencia);
+    expect(html).not.toContain(item.motivo);
+    expect(html).toContain("valor-sigilo-real");
+  });
+
+  it("apresenta apenas a evidência do respectivo título no lote, sem repetir o motivo", () => {
+    const itens = [
+      titulo("1", { evidencia: "Movimento #35." }),
+      titulo("2", { evidencia: "Movimento #94." }),
+      titulo("3", { evidencia: "  EMPREENDIMENTO A IDENTIFICAR  " }),
+      titulo("4"),
+    ];
+    const html = renderToStaticMarkup(<DetalhesRecebimentos itens={itens} />);
+    expect(html).toContain("Ver os 4 títulos, valores e baixas");
+    const secoes = html.split("<section").slice(1);
+    expect(secoes).toHaveLength(4);
+    expect(secoes[0]).toContain("Movimento #35.");
+    expect(secoes[0]).not.toContain("Movimento #94.");
+    expect(secoes[1]).toContain("Movimento #94.");
+    expect(secoes[1]).not.toContain("Movimento #35.");
+    for (const secao of secoes.slice(2)) expect(secao).not.toContain("<aside");
+  });
+
   it("exibe de início somente as dúvidas e oferece lote apenas com bases conhecidas e meses abertos", () => {
     const html = exibir(
       titulo("1"), titulo("2"), titulo("3", { base: null }), titulo("4", { fechado: true }),

@@ -8,7 +8,7 @@ const entidades = new Map(Object.entries({
   atilde: "ã", otilde: "õ", agrave: "à", acirc: "â", ecirc: "ê", ocirc: "ô", uuml: "ü", nbsp: " ",
 }));
 
-function rotulo(valor: string | null | undefined) {
+export function rotulo(valor: string | null | undefined) {
   const texto = (valor ?? "").replace(/&([a-z]+|#\d{1,7}|#x[\da-f]{1,6});/gi, (original, chave: string) => {
     if (!chave.startsWith("#")) return entidades.get(chave.toLowerCase()) ?? original;
     const codigo = Number(chave.slice(1).replace(/^x/i, "0x"));

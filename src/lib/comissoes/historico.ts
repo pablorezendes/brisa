@@ -7,6 +7,7 @@ import { carregarDadosFontesUnificacao, derivarFontesUnificacao } from "@/lib/un
 import { mesOperacionalUnificado } from "@/lib/unificacao/periodo";
 import { projetarFinanceiroWidesys } from "@/lib/unificacao/projecao-widesys";
 import { lerComposicao } from "./composicao-widesys";
+import { cruzarPendencia, verificarBaixas } from "./cruzamento-widesys";
 import { identificarEmpreendimento } from "./empreendimento-widesys";
 import type { EscolhaHistorico, ItemHistorico } from "./historico-tipos";
 import { lerPercentual } from "./percentual";
@@ -21,7 +22,7 @@ export async function fontesComissao(tx: Banco) {
   const [dados, governados] = await Promise.all([
     carregarDadosFontesUnificacao(tx, "RECEBER", false),
     tx.recursoGovernado.findMany({
-      where: { tipo: { in: ["TITULO", "IMOVEL_LEGADO", "CONTRATO_LEGADO"] }, status: { not: "ATIVO" } },
+      where: { tipo: { in: ["TITULO", "IMOVEL_LEGADO", "CONTRATO_LEGADO", "MOVIMENTO_LEGADO"] }, status: { not: "ATIVO" } },
       select: { tipo: true, origemId: true, status: true },
     }),
   ]);
@@ -53,15 +54,17 @@ export async function lerHistorico(tx: Banco, inicio = "1900-01", fim = "2100-12
     tx.tituloFinanceiroLegado.findMany({
       where: { id: { in: ids }, origem: "WIDESYS", escopo: "TITULO_RECEBER", natureza: "RECEBER" },
       select: { id: true, legadoId: true, contratoLegadoId: true, planoContaRotulo: true, pessoaLegadoId: true,
+        contrapartePapelOrigem: true, vencimento: true, pagamento: true, valorPago: true, situacaoNormalizada: true,
         valorDevido: true, juros: true, multa: true, desconto: true, snapshot: true, statusImportacao: true },
     }),
     tx.contratoLegado.findMany({ where: { origem: "WIDESYS" },
-      select: { id: true, legadoId: true, imovelLegadoId: true, snapshot: true, statusImportacao: true } }),
+      select: { legadoId: true, snapshot: true } }),
     tx.comissaoHistoricaWidesys.findMany({ where: { tituloId: { in: ids } } }),
     tx.fechamentoMensal.findMany({ select: { mesLancamento: true } }),
     empreendimentosAtivos(tx), carregarRegras(tx),
   ]);
-  const porContrato = new Map(contratos.map(c => [c.legadoId, { ...c, plano: planoContrato(c.snapshot) }]));
+  const planos = new Map(contratos.map(c => [c.legadoId, planoContrato(c.snapshot)]));
+  const porContrato = new Map(dados.contratosLegados.map(c => [c.legadoId, { ...c, plano: planos.get(c.legadoId) ?? null }]));
   const porImovel = new Map(dados.imoveis.map(i => [i.legadoId, i]));
   const nomes = new Map(empreendimentos.map(e => [e.id, e.nome]));
   const fechados = new Set(fechamentos.map(f => f.mesLancamento));
@@ -69,7 +72,7 @@ export async function lerHistorico(tx: Banco, inicio = "1900-01", fim = "2100-12
   const assinaturas = new Map<string, string>();
   const versaoRegras = hash([regras.versao, empreendimentos]);
 
-  const itens = titulos.map((t): ItemHistorico => {
+  const analisados = titulos.map(t => {
     const { mes, recebido, linha } = recebidos.get(t.id)!;
     const contrato = porContrato.get(t.contratoLegadoId ?? "");
     const imovel = porImovel.get(contrato?.imovelLegadoId ?? "");
@@ -78,21 +81,33 @@ export async function lerHistorico(tx: Banco, inicio = "1900-01", fim = "2100-12
       || (contrato.imovelLegadoId && (!imovel || bloqueados.has("IMOVEL_LEGADO:" + imovel.id)))));
     const plano = t.planoContaRotulo ?? "";
     const vinculo = identificarEmpreendimento(plano, imovel ?? null, empreendimentos, contrato?.plano ?? null);
-    const { semAluguel, motivo: duvida, ...partes } = lerComposicao(t);
+    const composicao = lerComposicao(t);
     const fechado = fechados.has(mes);
     const divergente = !!linha.avisos?.length || t.statusImportacao !== "STAGING" || t.valorDevido !== linha.valor;
     const parcial = linha.aberto !== 0 || recebido !== linha.valor;
+    const cruzar = (!fechado || porTitulo.has(t.id)) && !divergente && !indisponivel && !composicao.semAluguel && !linha.baixaLocalWidesys
+      && recebido === t.valorPago && (!!composicao.motivo || parcial || !vinculo.id);
+    return { t, mes, recebido, linha, contrato, imovel, indisponivel, plano, vinculo, composicao, fechado, divergente, parcial, cruzar };
+  });
+  const baixas = await verificarBaixas(tx, analisados.filter(a => a.cruzar).map(a => a.t), bloqueados);
+  const itens = analisados.map(({ t, mes, recebido, linha, contrato, imovel, indisponivel, plano, vinculo, composicao,
+    fechado, divergente, parcial }): ItemHistorico => {
+    const movimento = baixas.get(t.legadoId);
+    const prova = movimento ? cruzarPendencia(t, composicao, movimento, porContrato, porImovel, empreendimentos, bloqueados) : null;
+    const { semAluguel, motivo: duvida, ...partes } = composicao;
     // Identidade material estável entre capturas. Timestamp e ID do lote não entram.
     const assinatura = hash([t.legadoId, t.pessoaLegadoId, t.contratoLegadoId, contrato?.plano, contrato?.imovelLegadoId,
       imovel?.nome, imovel?.tipo, imovel?.empreendimentoNome, indisponivel, plano, mes, linha.vencimento, linha.data,
-      t.valorDevido, recebido, linha.aberto, divergente, semAluguel, duvida, partes]);
+      t.valorDevido, recebido, linha.aberto, divergente, semAluguel, duvida, partes,
+      ...(prova?.resultado ? [prova.resultado, prova.referencia, prova.empreendimentoId] : [])]);
     assinaturas.set(t.id, assinatura);
     const salva = porTitulo.get(t.id);
-    const versao = hash([assinatura, salva?.versao, versaoRegras, fechado]);
+    const versao = hash([assinatura, salva?.versao, versaoRegras, fechado, prova?.evidencia]);
     const vigente = salva && salva.acao !== "DESFAZER" ? salva : undefined;
     const alterado = vigente && (vigente.assinatura !== assinatura || (vigente.empreendimentoId && !nomes.has(vigente.empreendimentoId)));
-    let empreendimentoId = indisponivel ? null : vinculo.id;
-    let base: number | null = duvida || parcial || divergente || semAluguel ? null : partes.aluguel - partes.abatimento;
+    let empreendimentoId = indisponivel ? null : prova?.empreendimentoId ?? vinculo.id;
+    let base: number | null = prova?.resultado === "ALUGUEL" ? partes.aluguel
+      : duvida || parcial || divergente || semAluguel || prova?.resultado === "CONFERIR_BASE" ? null : partes.aluguel - partes.abatimento;
     let estado: ItemHistorico["estado"] = "PENDENTE";
     let motivo = "";
     let manual = false;
@@ -109,24 +124,31 @@ export async function lerHistorico(tx: Banco, inicio = "1900-01", fim = "2100-12
       empreendimentoId = vigente.empreendimentoId;
       base = vigente.base;
       taxaBps = vigente.taxaBps;
-      motivo = manual ? "Base e empreendimento confirmados pelo administrador." : "Aluguel identificado com taxa do Brisa registrada.";
+      motivo = manual ? "Base e empreendimento confirmados pelo administrador." : prova?.motivo ?? "Aluguel identificado com taxa do Brisa registrada.";
+    } else if (prova?.resultado === "TARIFA") {
+      estado = "FORA";
+      partes.outros = recebido;
+      motivo = prova.motivo!;
+    } else if (prova?.resultado === "CONFERIR_BASE") {
+      motivo = prova.motivo!;
     } else if (semAluguel) {
       estado = "FORA";
       motivo = "Plano sem aluguel identificado.";
     } else if (divergente) motivo = "Confira a baixa feita no Brisa e a última captura.";
-    else if (duvida) motivo = duvida;
+    else if (duvida && prova?.resultado !== "ALUGUEL") motivo = duvida;
     else if (parcial) motivo = "Confirme quanto do pagamento corresponde a aluguel.";
     else if (indisponivel) motivo = "Contrato ou imóvel indisponível para confirmação.";
     else if (!empreendimentoId) motivo = vinculo.motivo;
     else if (base !== null && base > 0 && base <= recebido) {
       estado = "AUTOMATICO";
-      motivo = vinculo.motivo;
+      motivo = prova?.motivo ?? vinculo.motivo;
       taxaBps = regras.resolver(empreendimentoId, mes).taxaBps;
     } else motivo = "Confira o aluguel após abatimentos.";
     const comissao = base !== null && taxaBps !== null
       ? calcularRecebimento({ valor: base, recebido: base, iptu: 0, cond: 0, taxaComissaoBps: taxaBps }).comissao : null;
     return { id: t.id, legadoId: t.legadoId, versao, mes, recebido, plano: plano || "Sem plano",
-      imovel: indisponivel ? null : imovel?.nome ?? imovel?.referencia ?? null, ...partes,
+      imovel: indisponivel ? null : imovel?.nome ?? imovel?.referencia ?? prova?.imovel ?? null, ...partes,
+      ...(prova?.evidencia ? { evidencia: prova.evidencia } : {}),
       empreendimentoId, empreendimento: nomes.get(empreendimentoId ?? "") ?? null,
       base, taxaBps, comissao, estado, motivo, manual, fechado };
   });
