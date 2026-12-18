@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarSchemaSinteticoDespesas } from "@/lib/despesas/testes-banco";
+import { decidir } from "@/lib/atualizacao-cadastral/convites";
+import { identidade } from "@/lib/atualizacao-cadastral/dados";
 import { dadosAluguel, ehAluguelImportado, proprietarioManual } from "./dados-aluguel";
 import { ErroFiscal } from "./dominio";
 import { completarLacunas, gravarComplemento, listarComplementos } from "./complementos";
@@ -49,6 +51,47 @@ afterAll(async () => {
 });
 
 describe("base fiscal comprovada do aluguel", () => {
+  it("só projeta o cadastro aprovado da pessoa vinculada ao inquilino e bloqueia vínculos divergentes", async () => {
+    const pessoa = await db.pessoa.create({ data: {
+      ...base, legadoId: "nativo", origem: "BRISA", nome: "Pessoa teste", nomeNorm: "PESSOA TESTE", cpfCnpj: "52998224725",
+    } });
+    const locatario = await db.locatario.create({ data: {
+      nome: "Cliente original", nomeNorm: "CLIENTE ORIGINAL", pessoaId: pessoa.id,
+      cpfCnpj: "529.982.247-25", email: "original@example.org",
+    } });
+    const contrato = await db.contrato.create({ data: { unidadeId: "u", locatarioId: locatario.id } });
+    const r = await db.recebimento.create({ data: {
+      contratoId: contrato.id, empreendimentoId: "a", criadoManualBrisa: true, aluguelFiscal: true,
+      mesLancamento: mes, competencia: mes, valor: 15000,
+    } });
+    const convite = await db.conviteAtualizacao.create({ data: {
+      id: "convite-teste", tokenHash: "teste", identidade: identidade(pessoa), pessoaId: pessoa.id, abertoPara: pessoa.id,
+      criadoPor: "adm", estado: "RESPONDIDO", expiraEm: new Date("2026-12-31T20:00:00Z"),
+      dados: JSON.stringify({
+        nome: "Cliente atualizado", cpfCnpj: pessoa.cpfCnpj, email: "fiscal@example.org", telefone: "",
+        endereco: "Rua de teste", numeroEndereco: "10", complementoEndereco: "", bairro: "Centro",
+        cep: "70000000", cidade: "Brasília", uf: "DF",
+      }),
+    } });
+    const lerNativo = () => ler("RECEBIMENTO", r.id);
+    expect((await lerNativo()).inquilino).toMatchObject({ nome: locatario.nome, email: locatario.email });
+    await db.$transaction(tx => decidir(tx, pessoa.id, convite.id, convite.atualizadoEm.toISOString(), "aprovar", "adm"));
+    expect((await lerNativo()).inquilino).toMatchObject({
+      nome: "Cliente atualizado", documento: "52998224725", email: "fiscal@example.org",
+      logradouro: "Rua de teste", numero: "10", municipio: "5300108",
+    });
+    const where = { id: locatario.id };
+    expect(await db.locatario.findUniqueOrThrow({ where })).toEqual(locatario);
+    await db.locatario.update({ where, data: { cpfCnpj: "12345678000195" } });
+    await expect(lerNativo()).rejects.toThrow("documento");
+    await db.locatario.update({ where, data: { cpfCnpj: locatario.cpfCnpj } });
+    await db.pessoa.update({ where: { id: pessoa.id }, data: { nome: "Outra pessoa" } });
+    await expect(lerNativo()).rejects.toThrow("identificação mudou");
+    await db.pessoa.update({ where: { id: pessoa.id }, data: { nome: pessoa.nome } });
+    await excluir("PESSOA", pessoa.id);
+    await expect(lerNativo()).rejects.toThrow(ErroFiscal);
+  });
+
   it("completa apenas campos ausentes, exige versão atual e preserva a próxima importação", async () => {
     const itens = await listarComplementos(db, [{ chave: "WIDESYS:cl" }]);
     const item = itens.find(i => i.chave === "IMOVEL:imovel")!;

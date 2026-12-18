@@ -31,6 +31,7 @@ export async function Automacao({ config, pagina, tomador }: { config: Configura
   ]);
   const ultima = Math.max(1, Math.ceil(total / 10));
   const complementos = await listarComplementos(prisma, opcoes.contratos);
+  const respostas = await prisma.conviteAtualizacao.count({ where: { estado: "RESPONDIDO" } });
   const atual = Math.min(ultima, Math.max(1, parseInt(pagina ?? "1", 10) || 1));
   const abertas = total ? await prisma.emissaoAluguel.findMany({
     where: filtro, orderBy: [{ atualizadoEm: "desc" }, { id: "asc" }], skip: (atual - 1) * 10, take: 10,
@@ -85,6 +86,15 @@ export async function Automacao({ config, pagina, tomador }: { config: Configura
         <div><strong>E-mail do cliente</strong><p className="text-tinta-suave">{email.motivo} <Link href="/financeiro/automacoes" className="text-oliva-escura underline">Configurar e-mail</Link></p></div>
       </div>
       {!config?.habilitada && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Você já pode salvar os contratos. Para iniciar os testes, configure o emitente e habilite a transmissão em homologação.</p>}
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h3 className="font-bold">Dados do cliente para a NFS-e</h3>
+          <p className="mt-1 text-sm text-tinta-suave">Peça os dados por e-mail ou WhatsApp e confira as respostas antes de usá-las nas próximas notas.</p>
+        </div>
+        <Link href="/cadastros/pessoas/atualizacao" className={botaoFiscalSecundario}>
+          {respostas ? "Conferir respostas (" + respostas + ")" : "Solicitar atualização cadastral"}
+        </Link>
+      </Card>
       <Complementos itens={complementos} inicial={tomador}/>
       <details className="rounded-xl border border-contorno">
         <summary className="cursor-pointer bg-fundo p-4 text-[13px] font-semibold text-oliva-escura">Regras por contrato · {qtd} selecionado(s)</summary>

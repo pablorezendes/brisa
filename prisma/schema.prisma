@@ -302,6 +302,53 @@ model ConfiguracaoFiscal {
   atualizadoEm          DateTime @updatedAt
 }
 
+// Um único convite em aberto por cliente. A resposta ocupa o mesmo registro
+// até a decisão e nunca substitui a captura nem dispara uma emissão.
+model ConviteAtualizacao {
+  id             String    @id
+  pessoaId       String
+  abertoPara     String?   @unique
+  tokenHash      String    @unique
+  identidade     String
+  estado         String    @default("ABERTO")
+  criadoPor      String
+  criadoEm       DateTime  @default(now())
+  expiraEm       DateTime
+  respondidoEm   DateTime?
+  dados          String?
+  decididoEm     DateTime?
+  decididoPor    String?
+  atualizadoEm   DateTime  @updatedAt
+
+  @@index([pessoaId, criadoEm])
+  @@index([estado, expiraEm])
+}
+
+model CadastroFiscalCliente {
+  pessoaId       String   @id
+  conviteId      String   @unique
+  identidade     String
+  documento      String   @unique
+  dados          String
+  aprovadoPor    String
+  aprovadoEm     DateTime @updatedAt
+}
+
+model EnvioConviteCadastro {
+  id             String   @id @default(uuid())
+  conviteId      String
+  canal          String
+  destinoHash    String
+  usuarioId      String
+  estado         String
+  provedorId     String?
+  criadoEm       DateTime @default(now())
+  atualizadoEm   DateTime @updatedAt
+
+  @@unique([conviteId, canal])
+  @@index([destinoHash, criadoEm])
+}
+
 // Apenas lacunas fiscais. A captura original nunca é alterada.
 model ComplementoFiscal {
   chave        String   @id

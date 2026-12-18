@@ -13,6 +13,13 @@ function integracaoExterna(caminho: string, metodo: string) {
 
 export function proxy(request: NextRequest) {
   const caminho = request.nextUrl.pathname;
+  if ((caminho === "/atualizar-cadastro" && ["GET", "HEAD"].includes(request.method)) ||
+      (caminho === "/api/atualizar-cadastro" && request.method === "POST")) {
+    const resposta = respostaComPolitica(request);
+    resposta.headers.set("Referrer-Policy", "no-referrer");
+    resposta.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    return resposta;
+  }
   if (integracaoExterna(caminho, request.method)) return NextResponse.next();
 
   // O proxy faz a triagem. Estado da conta, revogação e permissões devem ser

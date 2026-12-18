@@ -67,6 +67,7 @@ describe("NFS-e da administração de imóveis", () => {
     const tx = {
       recursoGovernado: { findUnique: vi.fn().mockResolvedValue(null) },
       pessoa: { findUnique: vi.fn().mockResolvedValue(cadastro) },
+      cadastroFiscalCliente: { findUnique: vi.fn().mockResolvedValue(null) },
       recebimento: { findUnique: vi.fn().mockResolvedValue({
         aluguelFiscal: true, criadoManualBrisa: true, origemAgregada: false, observacao: null,
         empreendimentoId: "e", competencia: "2026-11", valor: 150000, iptu: 25000, cond: 50000, taxaComissaoBps: 1000,

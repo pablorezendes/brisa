@@ -92,7 +92,8 @@ export default async function PaginaDetalhePessoa({
   const sp = await searchParams;
   const brisa = pessoa.origem === "BRISA";
   const perfil = pessoa.papeis.find(p => p.papel === "FORNECEDOR" || Object.hasOwn(PAPEIS_CADASTRO, p.papel))?.papel;
-  const podeEditar = brisa && perfil && pode(await acessoAtual(), "cadastros.editar");
+  const acesso = await acessoAtual();
+  const podeEditar = brisa && perfil && pode(acesso, "cadastros.editar");
   const caminho = "/cadastros/pessoas/" + encodeURIComponent(id);
   const edicao = podeEditar && sp.editar === "1" ? await prisma.pessoa.findFirst({
     where: { id, origem: "BRISA" },
@@ -120,6 +121,7 @@ export default async function PaginaDetalhePessoa({
             ← Voltar às pessoas
           </Link>
           {podeEditar && <Link aria-haspopup="dialog" href={caminho + "?editar=1"} className={btnPrimario}>Editar cadastro</Link>}
+          {acesso.perfil === "ADMINISTRADOR" && <Link prefetch={false} href={"/cadastros/pessoas/atualizacao?pessoa=" + encodeURIComponent(id) + "#cliente"} className={btnSecundario}>Solicitar atualização</Link>}
           <ExcluirRegistroLink tipo="PESSOA" origemId={id} />
           </>
         }

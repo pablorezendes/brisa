@@ -35,6 +35,26 @@ describe("triagem local de sessão", () => {
     expect(r.headers.get("location")).toBe("https://brisa.invalid/login");
   });
 
+  it("permite somente a página e a resposta pública do convite, sem indexação nem envio de referência", () => {
+    for (const req of [
+      requisicao("/atualizar-cadastro"), requisicao("/atualizar-cadastro", "HEAD"),
+      requisicao("/api/atualizar-cadastro", "POST"),
+    ]) {
+      const r = proxy(req);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("cache-control")).toContain("no-store");
+      expect(r.headers.get("content-security-policy")).toContain("nonce-");
+      expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(r.headers.get("x-robots-tag")).toContain("noindex");
+    }
+    for (const req of [
+      requisicao("/atualizar-cadastro", "POST"), requisicao("/api/atualizar-cadastro"),
+      requisicao("/api/atualizar-cadastro/decidir", "POST"), requisicao("/cadastros/pessoas/atualizacao"),
+    ]) {
+      expect(proxy(req).status).toBe(303);
+    }
+  });
+
   it.each([
     ["/api/integracoes/sicoob/sincronizar", "POST", 200],
     ["/api/integracoes/sicoob/webhook/teste", "POST", 200],

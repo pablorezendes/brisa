@@ -88,6 +88,7 @@ export default async function PaginaPessoas({
         titulo="Pessoas e empresas"
         descricao="Busque por nome, documento ou contato. Para os dados de locação ou de pagamento, use Inquilinos ou Fornecedores."
         acoes={<>
+          {acesso.perfil === "ADMINISTRADOR" && <Link href="/cadastros/pessoas/atualizacao" className={btnSecundario}>Atualização cadastral</Link>}
           <Link href="/cadastros/locatarios" className={btnSecundario}>Inquilinos</Link>
           <Link href="/cadastros/fornecedores" className={btnSecundario}>Fornecedores</Link>
           {podeEditar && <Link href={lista + "?" + parametros} scroll={false} aria-haspopup="dialog" className={btnPrimario}>+ Nova pessoa ou empresa</Link>}

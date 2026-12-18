@@ -69,15 +69,17 @@ async function elegiveis(tx: Banco, contratos: {chave: string}[]) {
     if (!p.pessoaLegadoId || p.papel === "PROPRIETARIO" && Number(p.percentual) !== 100) continue;
     papeis.set(p.pessoaLegadoId, p.papel === "INQUILINO" ? "Inquilino" : "Proprietário");
   }
-  const [pessoas, imoveis, registros] = await Promise.all([
+  const [pessoas, imoveis, registros, aprovados] = await Promise.all([
     tx.pessoa.findMany({ where: { origem: "WIDESYS", ativo: true, legadoId: { in: [...papeis.keys()] }, ...await filtroGovernanca(tx,"PESSOA") },
       select: { id: true, legadoId: true, nome: true, ...endereco, cpfCnpj: true, emails: { select: { principal: true, email: true } } } }),
     tx.imovelLegado.findMany({ where: { origem: "WIDESYS", legadoId: { in: vinculos.flatMap(c => c.imovelLegadoId ? [c.imovelLegadoId] : []) },
       ...await filtroGovernanca(tx,"IMOVEL_LEGADO") }, select: { id: true, legadoId: true, nome: true, ...endereco } }),
     tx.complementoFiscal.findMany(),
+    tx.cadastroFiscalCliente.findMany({ select: { pessoaId: true } }),
   ]);
   const salvos = new Map(registros.map(r => [r.chave, r]));
-  const bases: Base[] = [...pessoas.map(p => ({ ...p, email: emailPrincipal(p.emails) })), ...imoveis];
+  const comPerfil = new Set(aprovados.map(a => a.pessoaId));
+  const bases: Base[] = [...pessoas.filter(p => !comPerfil.has(p.id)).map(p => ({ ...p, email: emailPrincipal(p.emails) })), ...imoveis];
   return bases.flatMap(p => {
     const salvo = salvos.get(baseFiscal(p).chave);
     const { tipo, chave, identidade, campos } = complemento(p, salvo);

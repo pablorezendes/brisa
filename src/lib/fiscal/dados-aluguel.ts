@@ -11,6 +11,7 @@ import { recursoEstaAtivo } from "@/lib/governanca/filtros";
 import { apurarBaixasWidesysLocais } from "@/lib/unificacao/recebimentos-widesys-locais";
 import { documentoFiscal, ErroFiscal, MUNICIPIO_GOIANIA } from "./dominio";
 import { completarLacunas, emailPrincipal } from "./complementos";
+import { identidade, lerDados, type Identidade } from "../atualizacao-cadastral/dados";
 
 type Banco = Prisma.TransactionClient;
 type Endereco = {
@@ -61,6 +62,22 @@ function cliente(p: Cadastro, contato?: string | null): ClienteFiscal {
   return { ...endereco(p), nome: p.nome.trim(), documento, email };
 }
 
+/** A resposta do convite só entra nesta projeção depois de aprovada.
+ * Quem chama já verificou se a pessoa e o vínculo continuam ativos. */
+async function cadastroAprovado(tx: Banco, p: Identidade, documentoLocatario?: string | null): Promise<ClienteFiscal | null> {
+  const aprovado = await tx.cadastroFiscalCliente.findUnique({ where: { pessoaId: p.id } });
+  if (!aprovado) return null;
+  if (aprovado.identidade !== identidade(p)) throw new ErroFiscal("A identificação mudou. Solicite uma nova atualização cadastral.");
+  let dados;
+  try { dados = lerDados(aprovado.dados); }
+  catch { throw new ErroFiscal("Confira os dados da atualização cadastral aprovada."); }
+  if (dados.cpfCnpj !== aprovado.documento ||
+      [p.cpfCnpj, documentoLocatario].some(doc => doc?.trim() && documentoFiscal(doc) !== dados.cpfCnpj)) {
+    throw new ErroFiscal("Confira o documento da atualização cadastral.");
+  }
+  return { ...cliente({ ...p, ...dados }, dados.email), municipio: dados.municipio };
+}
+
 function competencia(valor: string | null): string {
   if (!valor || !dataValida(valor.length === 7 ? valor + "-01" : valor)) {
     throw new ErroFiscal("Confira a competência do aluguel.");
@@ -100,7 +117,9 @@ async function recebimento(tx: Banco, id: string): Promise<DadosAluguel> {
       entradasManuais: { select: camposCaixa },
       contrato: { select: {
         id: true, status: true, unidade: { select: { id: true, ativo: true, empreendimentoId: true, empreendimento: { select: { ativo: true } } } },
-        locatario: { select: { ...camposCliente, email: true, pessoa: { select: { id: true, ativo: true } } } },
+        locatario: { select: { ...camposCliente, email: true, pessoa: { select: {
+          id: true, ativo: true, origem: true, legadoId: true, nome: true, cpfCnpj: true,
+        } } } },
       } },
     },
   });
@@ -117,8 +136,9 @@ async function recebimento(tx: Banco, id: string): Promise<DadosAluguel> {
   if (r.pagamentos.some(p => p.valor <= 0)) divergencia();
   const banco = r.pagamentos.reduce((s, p) => s + p.valor, 0);
   await conferirEntradas(tx, r.entradasManuais, pago - banco);
+  const aprovado = locatario.pessoa ? await cadastroAprovado(tx, locatario.pessoa, locatario.cpfCnpj) : null;
   return { contratoId, legado: false, competencia: competencia(r.competencia), aluguel: r.valor, quitado,
-    inquilino: cliente(locatario, locatario.email), proprietario: null, imovel: null,
+    inquilino: aprovado ?? cliente(locatario, locatario.email), proprietario: null, imovel: null,
     empreendimentoId: r.empreendimentoId, taxaBps: r.taxaComissaoBps };
 }
 
@@ -128,6 +148,8 @@ async function pessoaAtiva(tx: Banco, where: Prisma.PessoaWhereUniqueInput): Pro
     select: { ...camposCliente, legadoId: true, origem: true, ativo: true, emails: { select: { email: true, principal: true } } },
   });
   if (!p?.ativo || !await recursoEstaAtivo(tx, "PESSOA", p.id)) return null;
+  const aprovado = await cadastroAprovado(tx, p);
+  if (aprovado) return aprovado;
   const email = emailPrincipal(p.emails);
   if (p.origem !== "WIDESYS") return cliente(p, email);
   const tomador = await completarLacunas(tx, { ...p, email });
