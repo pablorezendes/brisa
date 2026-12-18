@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import ExcelJS from "exceljs";
 import { PDFDocument } from "pdf-lib";
 import { montarPolitica } from "@/lib/acesso/politica";
+import type { ItemHistorico } from "@/lib/comissoes/historico-tipos";
 import { catalogo, intervaloModelo, localizarModelo } from "@/lib/relatorios/catalogo";
 
 const mocks=vi.hoisted(()=>({
@@ -26,12 +27,19 @@ const politica=(perfil="ADMINISTRADOR",global=true,exportar=true)=>montarPolitic
 });
 const req=(tipo:string,formato="previa",periodo="de=2026-10-15&ate=2026-11-05")=>
   GET(new Request("https://brisa.test/api/relatorios/central?tipo="+tipo+"&formato="+formato+"&"+periodo));
+const itens:ItemHistorico[] = (["AUTOMATICO","REVISADO","PENDENTE","FORA"] as const).map((estado,i)=>({
+  id:"interno-"+i,versao:"hash-privado",legadoId:"00"+i,mes:"2026-10",plano:"Aluguel Conjunto",imovel:"Sala 1",
+  recebido:12000,aluguel:10000,iptu:700,cond:1300,outros:100,acrescimos:50,abatimento:150,
+  base:10000,taxaBps:i===1?0:825,comissao:i===1?0:825,empreendimentoId:"interno-a",empreendimento:"Conjunto",
+  estado,motivo:"Exemplo de composição",manual:i===1,fechado:false,
+}));
 beforeEach(()=>{
   vi.clearAllMocks();
   mocks.acesso.mockResolvedValue(politica());
   mocks.contas.mockResolvedValue([]);
   mocks.taxas.mockResolvedValue([{empreendimento:"Conjunto",mes:"2026-10",taxaBps:825,origem:"Personalizada",vigencia:"2026-10"}]);
-  mocks.comissoes.mockResolvedValue({linhas:[{empreendimento:"Conjunto",mes:"2026-10",quantidade:1,recebido:12000,base:10000,comissao:825}],semBase:3});
+  mocks.comissoes.mockResolvedValue({linhas:[{empreendimento:"Conjunto",mes:"2026-10",quantidade:2,recebido:24000,base:20000,comissao:825}],semBase:1,
+    historico:{itens,empreendimentos:[]}});
   mocks.boleto.mockResolvedValue([{seuNumero:"001",status:"PAGAMENTO_REPORTADO",valor:1000,valorPago:1000,conciliacaoStatus:"PENDENTE",dataVencimento:"2026-10-20"},
     {seuNumero:"002",status:"LIQUIDADO",valor:1001,valorPago:1001,conciliacaoStatus:"CONCILIADO",dataVencimento:"2026-10-24"}]);
   mocks.nota.mockResolvedValue(["PRODUCAO","HOMOLOGACAO"].map(ambiente=>({numero:"01",valorServico:1025,ambiente,status:"AUTORIZADA",competencia:"2026-10-30"})));
@@ -65,7 +73,7 @@ describe("Central de relatórios",()=>{
   });
   it("protege modelos de uso restrito, opções e downloads mesmo por URL direta",async()=>{
     mocks.acesso.mockResolvedValue(politica("FINANCEIRO"));
-    for(const id of ["comissoes","taxas-comissao","nfse","mensagens","diario","inexistente"]){
+    for(const id of ["comissoes","historico-comissoes","taxas-comissao","nfse","mensagens","diario","inexistente"]){
       for(const f of ["previa","pdf","xlsx"]) expect((await req(id,f)).status).toBe(403);
     }
     expect((await req("empresas","opcoes","mes=2026-10")).status).toBe(403);
@@ -86,7 +94,20 @@ describe("Central de relatórios",()=>{
     expect(notas.resumo[2].valor).toBe(1025);
     expect((await (await req("mensagens")).json()).resumo[0].valor).toBe(2);
   });
-  it.each(["comissoes","taxas-comissao","boletos","nfse","mensagens"])("gera e reabre os arquivos de %s",async id=>{
+  it("mostra a composição por título e soma apenas os automáticos e revisados, inclusive com taxa zero",async()=>{
+    const previa=await (await req("historico-comissoes")).json();
+    expect(mocks.comissoes).toHaveBeenCalledWith(expect.anything(),"2026-10-01","2026-11-30");
+    expect(previa.resumo.map((r:{valor:number})=>r.valor)).toEqual([2,1,1,24000,20000,825]);
+    expect(previa.linhas).toHaveLength(4);
+    expect(previa.linhas[0].celulas).toEqual(["000","2026-10","Conjunto","Automático",12000,10000,700,1300,
+      100,50,150,10000,8.25,825,expect.stringContaining("Sala 1")]);
+    expect(previa.linhas[1].celulas[13]).toBe(0);
+    expect(previa.linhas.map((l:{contabiliza:boolean})=>l.contabiliza)).toEqual([true,true,false,false]);
+    expect(JSON.stringify(previa)).not.toMatch(/hash-privado|interno-/);
+    mocks.comissoes.mockResolvedValueOnce({linhas:[],semBase:0});
+    expect((await (await req("historico-comissoes")).json()).linhas).toEqual([]);
+  });
+  it.each(["comissoes","historico-comissoes","taxas-comissao","boletos","nfse","mensagens"])("gera e reabre os arquivos de %s",async id=>{
     const pdf=await req(id,"pdf");
     expect(pdf.status).toBe(200);
     expect(pdf.headers.get("cache-control")).toContain("no-store");
@@ -99,6 +120,16 @@ describe("Central de relatórios",()=>{
     const aba=book.worksheets[0];
     expect(aba.autoFilter).toBeTruthy();
     if(id==="comissoes") expect(aba.getCell("F8").value).toBe(8.25);
+    if(id==="historico-comissoes") {
+      expect(aba.getCell("A8").value).toBe("000");
+      expect(aba.getCell("M8").value).toBe(.0825);
+      expect(aba.getCell("N8").value).toBe(8.25);
+      expect(aba.getCell("N9").value).toBe(0);
+      expect(aba.getCell("N10").value).toBeNull();
+      expect(aba.getCell("P11").value).toBe("Não");
+      expect(aba.getCell("E6").result).toBe(240);
+      expect(aba.getCell("N6").result).toBe(8.25);
+    }
     if(id==="taxas-comissao") expect(aba.getCell("C8").value).toBe(.0825);
   });
 });

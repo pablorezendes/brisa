@@ -30,9 +30,10 @@ export const catalogo: ModeloRelatorio[] = [
   })),
 ];
 
-// Estes dois modelos nunca são enviados no catálogo geral.
+// Os modelos de comissões nunca são enviados no catálogo geral.
 const privativos: ModeloRelatorio[] = [
   {id:"comissoes",titulo:"Comissões por empreendimento",descricao:"",grupo:"Comissões",modo:"mensal",permissoes:["comissoes.ver"]},
+  {id:"historico-comissoes",titulo:"Comissões do Widesys por título",descricao:"Composição dos recebimentos, base e comissão por competência.",grupo:"Comissões",modo:"mensal",permissoes:["comissoes.ver"]},
   {id:"taxas-comissao",titulo:"Taxas por empreendimento",descricao:"",grupo:"Comissões",modo:"mensal",permissoes:["comissoes.ver"]},
 ];
 

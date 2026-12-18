@@ -802,6 +802,7 @@ model TituloFinanceiroLegado {
   atualizadoEm           DateTime             @updatedAt
   ultimoItem             ImportacaoLegadoItem @relation("TituloLegadoUltimoItem", fields: [ultimoItemId], references: [id], onDelete: Restrict)
   recebimentosLocais     RecebimentoWidesysLocal[]
+  comissaoHistorica      ComissaoHistoricaWidesys?
 
   @@unique([origem, escopo, legadoId])
   @@index([natureza, situacaoNormalizada, vencimento])
@@ -968,6 +969,35 @@ model EventoRegraComissao {
   criadoEm         DateTime @default(now())
 
   @@index([empreendimentoId, vigencia])
+}
+
+// Uma decisão por título recebido. A comissão é uma projeção, nunca uma
+// segunda baixa, despesa, partida contábil ou movimentação do caixa.
+model ComissaoHistoricaWidesys {
+  tituloId         String @id
+  titulo           TituloFinanceiroLegado @relation(fields: [tituloId], references: [id], onDelete: Restrict)
+  assinatura       String
+  acao             String // AUTOMATICO | CONFIRMAR | EXCLUIR | DESFAZER
+  empreendimentoId String?
+  base             Int?
+  taxaBps          Int?
+  versao           Int @default(1)
+  atualizadoEm     DateTime @updatedAt
+}
+
+model EventoComissaoHistorica {
+  id               String @id @default(uuid())
+  tituloId         String
+  versao           Int
+  assinatura       String
+  acao             String
+  empreendimentoId String?
+  base             Int?
+  taxaBps          Int?
+  usuarioId        String
+  criadoEm         DateTime @default(now())
+
+  @@unique([tituloId, versao])
 }
 
 // Identificação e composição informadas no Brisa, sem replicar o título,

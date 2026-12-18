@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "../db";
 import { type PoliticaAcesso, pode } from "../acesso/politica";
 import { consultarComissoes, consultarTaxas } from "../comissoes/consulta";
+import type { ItemHistorico } from "../comissoes/historico-tipos";
 import { consultar, empresasVisiveis, politicaAtual, situacaoLivro } from "../contabilidade/consulta";
 import { livros, type Livro } from "../contabilidade/livros";
 import { formatarCnpj } from "../contabilidade/tipos";
@@ -30,6 +31,33 @@ export async function opcoes(p:PoliticaAcesso, mes:string, tipo:string) {
   return null;
 }
 
+function detalharHistorico(itens:ItemHistorico[]):Pick<Relatorio,"filtros"|"resumo"|"colunas"|"linhas"> {
+  const situacoes = {AUTOMATICO:"Automático",REVISADO:"Revisado",PENDENTE:"Pendente",FORA:"Fora do cálculo"};
+  const inclui = (item:ItemHistorico) => !!item.empreendimento && item.base !== null && item.comissao !== null
+    && (item.estado === "AUTOMATICO" || item.estado === "REVISADO");
+  const apurados = itens.filter(inclui);
+  return {
+    filtros:"Por competência · Uma linha por título. Apenas automáticos e revisados entram nos totais. Abatimentos são valores a descontar.",
+    resumo:[quantidade("Títulos apurados",apurados.length),
+      quantidade("Pendentes",itens.filter(i=>i.estado==="PENDENTE").length),
+      quantidade("Fora do cálculo",itens.filter(i=>i.estado==="FORA").length),
+      {rotulo:"Recebido nos apurados",valor:apurados.reduce((s,i)=>s+i.recebido,0)},
+      {rotulo:"Base",valor:apurados.reduce((s,i)=>s+(i.base??0),0)},
+      {rotulo:"Comissão",valor:apurados.reduce((s,i)=>s+(i.comissao??0),0)}],
+    colunas:[coluna("Título","texto",36),coluna("Mês","data",44),coluna("Empreendimento","texto",80),
+      coluna("Situação","texto",59),coluna("Recebido","dinheiro",54),coluna("Aluguel","dinheiro",52),
+      coluna("IPTU","dinheiro",40),coluna("Condomínio","dinheiro",58),coluna("Outros","dinheiro",44),
+      coluna("Acréscimos","dinheiro",56),coluna("Abatimento","dinheiro",56),coluna("Base","dinheiro",52),
+      coluna("Taxa","percentual",40),coluna("Comissão","dinheiro",52),coluna("Detalhes","texto",110)],
+    linhas:itens.map(i=>({
+      contabiliza:inclui(i),
+      celulas:[i.legadoId,i.mes,i.empreendimento,situacoes[i.estado],i.recebido,i.aluguel,i.iptu,i.cond,i.outros,
+        i.acrescimos,i.abatimento,i.base,i.taxaBps===null?null:i.taxaBps/100,inclui(i)?i.comissao:null,
+        [i.imovel,i.plano,i.motivo].filter(Boolean).join(" · ")],
+    })),
+  };
+}
+
 async function restrito(m:ModeloRelatorio,j:JanelaFluxo,periodo:string):Promise<Relatorio> {
   const topo = {secao:"Comissões · Uso restrito",titulo:m.titulo,periodo,emitidoEm:emissao()};
   if (m.id === "taxas-comissao") {
@@ -40,8 +68,9 @@ async function restrito(m:ModeloRelatorio,j:JanelaFluxo,periodo:string):Promise<
       colunas:[coluna("Empreendimento","texto",150),coluna("Competência","data"),coluna("Taxa","percentual"),coluna("Origem","texto"),coluna("Vigência desde","data")],
       linhas:taxas.map(l=>({contabiliza:true,celulas:[l.empreendimento,l.mes,l.taxaBps/100,l.origem,l.vigencia]}))};
   }
-  const {linhas,semBase} = await prisma.$transaction(tx=>consultarComissoes(tx,j.de,j.ate),{timeout:45000});
-  return {...topo,filtros:"Por competência · "+semBase+" recebimento(s) sem base identificada ficam fora do cálculo.",
+  const {linhas,semBase,historico} = await prisma.$transaction(tx=>consultarComissoes(tx,j.de,j.ate),{timeout:45000});
+  if (m.id === "historico-comissoes") return {...topo,...detalharHistorico(historico?.itens??[])};
+  return {...topo,filtros:"Por competência · Inclui os títulos automáticos e revisados do Widesys. Pendências e exclusões ficam fora dos totais. "+semBase+" recebimento(s) pendente(s) de apuração.",
     resumo:[quantidade("Títulos apurados",linhas.reduce((s,l)=>s+l.quantidade,0)),
       {rotulo:"Recebido",valor:linhas.reduce((s,l)=>s+l.recebido,0)},
       {rotulo:"Base",valor:linhas.reduce((s,l)=>s+l.base,0)},
