@@ -3,6 +3,16 @@ import { normalizar } from "../dominio/normalizacao";
 type Imovel = { nome: string | null; tipo: string | null; empreendimentoNome: string | null };
 type Resultado = { id: string | null; motivo: string };
 
+export function planoContrato(snapshot: string) {
+  try {
+    const rotulos = JSON.parse(snapshot)?.campos?.planoconta_catid_rotulo;
+    const plano = Array.isArray(rotulos) ? rotulos[0] : rotulos;
+    return typeof plano === "string" ? plano : null;
+  } catch {
+    return null;
+  }
+}
+
 const entidades = new Map(Object.entries({
   aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú", ccedil: "ç",
   atilde: "ã", otilde: "õ", agrave: "à", acirc: "â", ecirc: "ê", ocirc: "ô", uuml: "ü", nbsp: " ",

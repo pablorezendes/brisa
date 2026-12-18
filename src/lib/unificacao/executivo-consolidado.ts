@@ -24,7 +24,8 @@ export function mesPadraoConsolidado(linhas: LinhaUnificada[], hoje: string) {
 /** Os mesmos títulos principais das listas alimentam os totais e sua composição.
  * Baixas detalham a liquidação do título. Somente MOVIMENTO afeta o caixa. */
 export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string[], mesesJanela: string[], hoje: string,
-  periodo?: Pick<Periodo, "de" | "ate"> | null) {
+  periodo?: Pick<Periodo, "de" | "ate"> | null,
+  localizarGrupo?: (titulo: LinhaUnificada, imovel?: LinhaUnificada) => string | undefined) {
   const janela = new Set(mesesJanela);
   const serie = mesesSerie.map(novoMes);
   const porMes = new Map(serie.map(m => [m.mes, m]));
@@ -87,7 +88,7 @@ export function consolidarExecutivo(linhas: LinhaUnificada[], mesesSerie: string
     devido += valor;
     recebido += pago;
     const imovel = l.imovelChave ? cadastroImovel.get(l.imovelChave) : undefined;
-    const empreendimento = String(imovel?.campos.empreendimento?.valor || "Sem empreendimento identificado");
+    const empreendimento = String(imovel?.campos.empreendimento?.valor || localizarGrupo?.(l, imovel) || "Sem empreendimento identificado");
     const grupo = porEmp.get(empreendimento) ?? { recebido: 0, pagos: 0 };
     grupo.recebido += pago;
     if (pago > 0) grupo.pagos++;

@@ -8,7 +8,7 @@ import { mesOperacionalUnificado } from "@/lib/unificacao/periodo";
 import { projetarFinanceiroWidesys } from "@/lib/unificacao/projecao-widesys";
 import { lerComposicao } from "./composicao-widesys";
 import { cruzarPendencia, verificarBaixas } from "./cruzamento-widesys";
-import { identificarEmpreendimento } from "./empreendimento-widesys";
+import { identificarEmpreendimento, planoContrato } from "./empreendimento-widesys";
 import type { EscolhaHistorico, ItemHistorico } from "./historico-tipos";
 import { lerPercentual } from "./percentual";
 import { carregarRegras, empreendimentosAtivos } from "./regras";
@@ -29,16 +29,6 @@ export async function fontesComissao(tx: Banco) {
   const fontes = (await derivarFontesUnificacao(dados, false)).filter(f => f.dominio === "RECEBER");
   const { linhas } = projetarFinanceiroWidesys(filtrarFontesGovernadas(fontes, governados), []);
   return { dados, linhas, bloqueados: new Set(governados.map(g => g.tipo + ":" + g.origemId)) };
-}
-
-function planoContrato(snapshot: string) {
-  try {
-    const rotulos = JSON.parse(snapshot)?.campos?.planoconta_catid_rotulo;
-    const plano = Array.isArray(rotulos) ? rotulos[0] : rotulos;
-    return typeof plano === "string" ? plano : null;
-  } catch {
-    return null;
-  }
 }
 
 export async function lerHistorico(tx: Banco, inicio = "1900-01", fim = "2100-12", contexto?: Awaited<ReturnType<typeof fontesComissao>>) {

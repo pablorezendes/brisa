@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parsePeriodoExato } from "@/lib/dominio/periodo";
 import type { LinhaUnificada } from "@/lib/unificacao/tipos";
 
-const mocks = vi.hoisted(() => ({ acesso: vi.fn(), operacao: vi.fn(), carteira: vi.fn() }));
+const mocks = vi.hoisted(() => ({ acesso: vi.fn(), operacao: vi.fn(), carteira: vi.fn(), ativos: vi.fn(), contratos: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/acesso/servidor", () => ({ acessoAtual: mocks.acesso, exigirPermissaoAcesso: vi.fn() }));
 vi.mock("@/lib/consultas/operacao-na-requisicao", () => ({ operacaoNaRequisicao: mocks.operacao }));
 vi.mock("@/lib/relatorios/carteira-dados", () => ({ lerCarteira: mocks.carteira }));
-vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/lib/db", () => ({ prisma: { contratoLegado: { findMany: mocks.contratos } } }));
+vi.mock("@/lib/comissoes/regras", () => ({ empreendimentosAtivos: mocks.ativos }));
 vi.mock("@/lib/autorizacao", () => ({ perfilAtual: vi.fn(), perfilPodeVerComissoes: (p: string) => p === "ADMINISTRADOR" }));
 import { consultarIndicadores } from "./dados";
 
@@ -31,6 +32,8 @@ async function consultar(linhas: LinhaUnificada[], de = "2026-06-05", ate = "202
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.acesso.mockResolvedValue(acesso);
+  mocks.ativos.mockResolvedValue([]);
+  mocks.contratos.mockResolvedValue([]);
   mocks.carteira.mockResolvedValue({ inventario: [], locacoes: [] });
 });
 
@@ -89,6 +92,24 @@ describe("indicadores para apresentação aos sócios", () => {
     expect(empreendimentos.pontos).toHaveLength(6);
     expect(empreendimentos.pontos.at(-1)).toEqual({ nome: "Outros", valores: [13000] });
     expect(empreendimentos.destaques.map(d => d.valor)).toEqual([45500, 7, 6500]);
+  });
+
+  it("usa apenas planos inequívocos para complementar imóveis sem grupo, sem repetir o título", async () => {
+    mocks.ativos.mockResolvedValue([{ id: "a", nome: "ALFA" }, { id: "b", nome: "BETA" }, { id: "p", nome: "PIO XII" }]);
+    mocks.contratos.mockResolvedValue([{id: "c", snapshot: JSON.stringify({campos: {planoconta_catid_rotulo: ["Aluguel ALFA"]}})}]);
+    const titulo = (id: string, plano: string) => linha(id, { imovelChave: "ap", contratoChave: "WIDESYS:CONTRATO:c",
+      campos: { plano: { rotulo: "Plano", valor: plano } } });
+    const itens = await consultar([
+      linha("ap", { dominio: "IMOVEL", campos: { nome: { rotulo: "Imóvel", valor: "AP 101" } } }),
+      titulo("valido", "Aluguel ALFA"), titulo("divergente", "Aluguel BETA"),
+      { ...titulo("incerto", "Aluguel PIO XII"), contratoChave: null },
+      { ...titulo("copia", "Aluguel ALFA"), contabiliza: false },
+      { ...titulo("explicito", "Aluguel ALFA"), imovelChave: "comGrupo" },
+      linha("comGrupo", { dominio: "IMOVEL", campos: { empreendimento: { rotulo: "Grupo", valor: "BETA" } } }),
+    ]);
+    expect(itens.empreendimentos.pontos).toEqual([{ nome: "ALFA", valores: [6500] }, { nome: "BETA", valores: [6500] }]);
+    expect(itens.empreendimentos.destaques.map(d => d.valor)).toEqual([13000, 2, 13000]);
+    expect(itens.recebimentos.destaques[0].valor).toBe(26000);
   });
 
   it("conta cada imóvel uma vez e identifica a carteira como posição atual", async () => {

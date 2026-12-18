@@ -1,6 +1,10 @@
 import "server-only";
 import { acessoOperacionalGlobal, pode } from "@/lib/acesso/politica";
 import { acessoAtual } from "@/lib/acesso/servidor";
+import { prisma } from "@/lib/db";
+import { identificarEmpreendimento, planoContrato } from "@/lib/comissoes/empreendimento-widesys";
+import { empreendimentosAtivos } from "@/lib/comissoes/regras";
+import { chaveFonte } from "@/lib/unificacao/fontes";
 import { operacaoNaRequisicao } from "@/lib/consultas/operacao-na-requisicao";
 import { filtrarOperacaoVisivel } from "@/lib/consultas/unificacao";
 import { contemComissaoRestrita } from "@/lib/despesas/sigilo";
@@ -102,9 +106,35 @@ function rotuloSeguro(nome: string) {
   return !!nome.trim() && !contemComissaoRestrita(nome) && !/@|https?:|(?:\d[.\/\s()-]*){8}/i.test(nome);
 }
 
-function indicadoresFinanceiros(operacao: Operacao, periodo: Periodo, hoje: string, caixa: boolean, financeiro: boolean) {
+// O Widesys também identifica o empreendimento no plano de aluguel. A
+// correspondência é por título, apenas na falta de um grupo no imóvel.
+// Só o nome cadastrado de um destino inequívoco pode aparecer no slide.
+async function gruposDeAluguel() {
+  const [ativos, contratos] = await Promise.all([
+    empreendimentosAtivos(prisma),
+    prisma.contratoLegado.findMany({
+      where: { origem: "WIDESYS", statusImportacao: { in: ["STAGING", "RECONCILIADO", "PROMOVIDO"] } },
+      select: { id: true, snapshot: true },
+    }),
+  ]);
+  const planos = new Map(contratos.map(c => [chaveFonte("WIDESYS", "CONTRATO", c.id), planoContrato(c.snapshot)]));
+  const nomes = new Map(ativos.map(e => [e.id, e.nome]));
+  return (titulo: LinhaUnificada, imovel?: LinhaUnificada) => {
+    if (titulo.origem !== "WIDESYS" || !titulo.pago || !titulo.campos.plano?.valor) return;
+    if (titulo.imovelChave && !imovel || titulo.contratoChave && !planos.has(titulo.contratoChave)) return;
+    const plano = titulo.contratoChave ? planos.get(titulo.contratoChave) : null;
+    const unidade = imovel ? {
+      nome: String(imovel.campos.nome?.valor ?? ""), tipo: String(imovel.campos.tipo?.valor ?? ""), empreendimentoNome: null,
+    } : null;
+    const grupo = identificarEmpreendimento(String(titulo.campos.plano.valor), unidade, ativos, plano ?? null);
+    return grupo.id ? nomes.get(grupo.id) : undefined;
+  };
+}
+
+function indicadoresFinanceiros(operacao: Operacao, periodo: Periodo, hoje: string, caixa: boolean, financeiro: boolean,
+  localizarGrupo?: Awaited<ReturnType<typeof gruposDeAluguel>>) {
   const linhas = linhasParaApresentacao(operacao);
-  const c = consolidarExecutivo(linhas, periodo.meses, periodo.meses, hoje, periodo);
+  const c = consolidarExecutivo(linhas, periodo.meses, periodo.meses, hoje, periodo, localizarGrupo);
   const { serie, comRecebimento, pagamentosVencidos } = evolucao(linhas, periodo, hoje);
   const rotulo = formatarDataCurta(periodo.de) + " a " + formatarDataCurta(periodo.ate);
   const lista: Indicador[] = [];
@@ -152,8 +182,7 @@ function indicadoresFinanceiros(operacao: Operacao, periodo: Periodo, hoje: stri
   const semVinculo = c.recebido - totalIdentificado;
   lista.push({
     id: "empreendimentos", grupo: "Recebimentos", titulo: "Recebido por empreendimento", periodo: rotulo,
-    criterio: semVinculo > 0 ? "Somente títulos com empreendimento identificado. Os demais ficam fora da distribuição."
-      : "Recebido nas cobranças do período, agrupado pelo empreendimento vinculado ao imóvel.",
+    criterio: "Recebimentos por imóvel ou plano de aluguel identificado. Valores sem vínculo ficam fora do gráfico.",
     destaques: [destaque("Recebido identificado", totalIdentificado), quantidade("Empreendimentos", identificados.length),
       destaque("Sem vínculo", semVinculo)],
     unidade: "brl", series: ["Recebido"], formatos: ["barras", "rosca", "pizza", "tabela"], vazio: !identificados.length,
@@ -228,7 +257,7 @@ function indicadoresCarteira(carteira: Carteira, hoje: string): Indicador[] {
   }];
 }
 
-/** As duas leituras são globais, sem consultas por mês, título ou imóvel.
+/** As leituras são globais, sem consultas por mês, título ou imóvel.
  * O cliente só recebe a projeção agregada da apresentação. */
 export async function consultarIndicadores(periodo: Periodo, hoje: string): Promise<Indicador[]> {
   const acesso = await acessoAtual();
@@ -236,11 +265,12 @@ export async function consultarIndicadores(periodo: Periodo, hoje: string): Prom
   const caixa = pode(acesso, "caixa.ver");
   const financeiro = pode(acesso, "financeiro.ver");
   const carteira = pode(acesso, "cadastros.ver") && pode(acesso, "contratos.ver") && pode(acesso, "carteira.ver");
-  const [operacao, dadosCarteira] = await Promise.all([
+  const [operacao, dadosCarteira, localizarGrupo] = await Promise.all([
     financeiro || caixa ? operacaoNaRequisicao() : null,
     carteira ? lerCarteira(hoje) : null,
+    carteira && financeiro ? gruposDeAluguel() : undefined,
   ]);
-  const gerenciais = operacao ? indicadoresFinanceiros(operacao, periodo, hoje, caixa, financeiro) : [];
+  const gerenciais = operacao ? indicadoresFinanceiros(operacao, periodo, hoje, caixa, financeiro, localizarGrupo) : [];
   const patrimoniais = dadosCarteira ? indicadoresCarteira(dadosCarteira, hoje) : [];
   const principais = ["fluxo", "recebimentos", "pagamentos", "atrasos", "empreendimentos", "ocupacao"];
   const todos = [...gerenciais, ...patrimoniais];
